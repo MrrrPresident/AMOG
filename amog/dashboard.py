@@ -45,6 +45,7 @@ def random_band(holdings, cash_share, dates, start, bars, *, count=2000, seed=7)
 def build_data(state, bars, now=None):
     """Everything the page shows. All the numbers come from code; the only model text is reasons and summaries."""
     now = now or datetime.now(sim.NY)
+    bars = sim.with_latest_prices(bars)
     start = state["start_session"]
     market_start = sim.price(bars, sim.BENCHMARK, start)
     fills = sim.read_jsonl("fills.jsonl")

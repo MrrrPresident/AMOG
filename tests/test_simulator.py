@@ -507,4 +507,58 @@ assert "simulation" in storage.DATA_ITEMS
 shutil.rmtree(TEST_DATA, ignore_errors=True)
 
 
+# A finished day whose close is blank in the daily list: reports use the newest price, and trading doesn't see it.
+class BlankClose:
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        stamps = [int(datetime(2026, 1, d, 14, 30).timestamp()) for d in (5, 6)]
+        return {
+            "chart": {
+                "result": [
+                    {
+                        "meta": {"gmtoffset": 0, "regularMarketPrice": 110.0, "regularMarketTime": stamps[1] + 3600},
+                        "timestamp": stamps,
+                        "indicators": {"quote": [{"open": [99.0, 105.0], "close": [100.0, None]}]},
+                    }
+                ]
+            }
+        }
+
+
+real_get = sim.requests.get
+sim.requests.get = lambda *a, **k: BlankClose()
+listed = sim.fetch_bars("SPY")
+sim.requests.get = real_get
+assert listed["dates"] == ["2026-01-05"] and listed["close"] == [100.0], "trading must not see a blank close filled in"
+assert listed["latest"] == {"date": "2026-01-06", "price": 110.0, "open": 105.0}
+shown = sim.with_latest_prices({"SPY": listed})["SPY"]
+assert (
+    shown["dates"] == ["2026-01-05", "2026-01-06"]
+    and shown["close"] == [100.0, 110.0]
+    and shown["open"] == [99.0, 105.0]
+)
+assert listed["dates"] == ["2026-01-05"], "the original prices stay as they were"
+assert sim.with_latest_prices({"SPY": shown})["SPY"]["dates"] == shown["dates"]  # already there: not added twice
+assert (
+    sim.with_latest_prices({"X": {"dates": [], "open": [], "close": [], "latest": listed["latest"]}})["X"]["dates"]
+    == []
+)
+old_style = {"dates": ["2026-01-05"], "open": [1.0], "close": [1.0]}
+assert sim.with_latest_prices({"X": old_style})["X"] == old_style
+
+reported = sim.new_portfolio("2026-01-05")
+reported["equity"] = [["2026-01-06", 105000.0, 0, 1.0]]
+reported["cash"] = 105000.0
+report_state = {"started": "2026-01-05", "start_session": "2026-01-05", "portfolios": {"main": reported}}
+text = sim.report(report_state, {sim.BENCHMARK: listed})
+assert f"{sim.BENCHMARK}, the benchmark: +10.0%. Difference: -5.0 points" in text, text
+assert "No comparison" not in text
+stale = {**listed, "latest": None}
+text = sim.report(report_state, {sim.BENCHMARK: stale})
+assert f"No comparison with {sim.BENCHMARK} right now: its price for 2026-01-06 isn't available yet." in text, text
+assert "the benchmark:" not in text
+data = dashboard.build_data(report_state, {sim.BENCHMARK: listed})
+assert data["market"][-1][0] == "2026-01-06" and abs(data["market"][-1][1] - 10.0) < 1e-9, data["market"]
 print("ok")

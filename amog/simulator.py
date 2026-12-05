@@ -149,12 +149,35 @@ def fetch_bars(symbol, start=None, end=None):
     splits = {
         day(s["date"]): s["numerator"] / s["denominator"] for s in result.get("events", {}).get("splits", {}).values()
     }
+    meta = result["meta"]
+    latest = None
+    if not start and meta.get("regularMarketPrice") and meta.get("regularMarketTime"):
+        newest = day(meta["regularMarketTime"])
+        opened = row["open"][-1] if result["timestamp"] and day(result["timestamp"][-1]) == newest else None
+        latest = {"date": newest, "price": meta["regularMarketPrice"], "open": opened or meta["regularMarketPrice"]}
     return {
         "dates": [d[0] for d in days],
         "open": [d[1] for d in days],
         "close": [d[2] for d in days],
         "splits": splits,
+        "latest": latest,
     }
+
+
+def with_latest_prices(bars):
+    """A copy of the prices with the newest one added where the daily list has no close for it yet: it can leave a
+    finished day's close blank for a while. For reports only: trades and decisions wait for the list itself."""
+    copied = dict(bars)
+    for symbol, series in bars.items():
+        latest = series.get("latest")
+        if latest and series["dates"] and latest["date"] > series["dates"][-1]:
+            copied[symbol] = {
+                **series,
+                "dates": [*series["dates"], latest["date"]],
+                "open": [*series["open"], latest["open"]],
+                "close": [*series["close"], latest["price"]],
+            }
+    return copied
 
 
 def fetch_all(symbols, start=None, end=None):
@@ -464,6 +487,7 @@ def record_lines(name, p, fills, bars):
 
 def report(state, bars):
     """The whole test so far, in plain text."""
+    bars = with_latest_prices(bars)
     start = state["start_session"]
     lines = [f"Practice portfolios, started {state['started']} with ${START_CASH:,.0f} each (fake money)."]
     fills = read_jsonl("fills.jsonl")
@@ -485,6 +509,8 @@ def report(state, bars):
                 lines.append(
                     f"  STOP RULE REACHED: {STOP_RULE_POINTS}+ points behind the benchmark. Consider ending this one."
                 )
+        else:
+            lines.append(f"  No comparison with {BENCHMARK} right now: its price for {day} isn't available yet.")
         lines += random_lines(p, gain, start, day, bars)
         lines += record_lines(name, p, fills, bars)
     lines.append(
