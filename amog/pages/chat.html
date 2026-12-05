@@ -38,17 +38,17 @@ dialog{width:min(420px,calc(100vw - 32px));background:var(--panel);color:var(--t
 dialog::backdrop{background:rgba(0,0,0,.6)}dialog h2{margin:0 0 8px;font-size:18px}dialog p{margin:0 0 12px;color:var(--dim);font-size:13.5px}
 dialog select,dialog input{width:100%;font:inherit;font-size:16px;color:var(--text);background:var(--button);border:1px solid var(--edge);border-radius:8px;padding:8px;margin-bottom:10px}
 dialog button{padding:8px 12px;min-height:38px}dialog .primary{background:var(--accent);color:#1a0e0b;font-weight:600}dialog .primary:hover:not(:disabled){background:var(--accent)}
-.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0;font-size:13.5px}#guestError{color:#ff9c8a;min-height:20px;font-size:13.5px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0;font-size:13.5px}#guestError{color:#ff9c8a;min-height:20px;font-size:13.5px}#guestMake{width:100%;margin-bottom:10px}#guestClose{position:absolute;top:8px;right:8px;width:38px;height:38px;padding:0;background:none;color:var(--dim);font-size:24px;line-height:1}#guestClose:hover:not(:disabled){color:var(--text)}#guestTitle{padding-right:36px}
 </style></head><body>
 <header><canvas id="orb" aria-hidden="true"></canvas><h1>AMOG</h1><div id="status" role="status">Connecting...</div><button id="logout">Log out</button></header>
 <div id="controls" role="group" aria-label="Voice and graphs">
 <button id="voice"></button><button id="back">Back</button><button id="pause">Pause</button><button id="skip">Skip</button><button id="stop">Stop</button><button id="replay">Replay</button><button id="graphs">Graphs</button><button id="guests">Guest link</button></div>
 <div id="handle" role="separator" aria-orientation="horizontal" aria-label="Resize the wave" aria-valuemin="0" tabindex="0" title="Drag to resize the wave. Double-click to reset."><span></span></div>
 <main id="log" aria-live="polite"></main>
-<dialog id="guestBox" aria-labelledby="guestTitle"><h2 id="guestTitle">Guest link</h2>
+<dialog id="guestBox" aria-labelledby="guestTitle"><button id="guestClose" aria-label="Close" title="Close">&times;</button><h2 id="guestTitle">Guest link</h2>
 <p>Works once, on one device. Your guest gets their own chat with web search, stocks and news, and can't see your chats, memory, files or portfolios. They also need access to this PC on Tailscale.</p>
 <label for="guestTime">Ends after</label><select id="guestTime"><option value="15">15 minutes</option><option value="60" selected>1 hour</option><option value="240">4 hours</option><option value="1440">24 hours</option></select>
-<div class="row"><button class="primary" id="guestMake">Create link</button><button id="guestClose">Close</button></div>
+<button class="primary" id="guestMake">Create link</button>
 <div id="guestResult" hidden><p>Send this link now: it's only shown once.</p><input id="guestLink" readonly aria-label="Guest link"><button id="guestCopy">Copy link</button></div>
 <div id="guestError" role="alert"></div><div id="guestList"></div></dialog>
 <form id="pill"><button type="button" id="add" aria-label="Add a document or picture" title="Add a document or picture">+</button>
@@ -413,14 +413,15 @@ async function listGuests() {
   const rows = (await r.json()).guests.map(g => {
     const row = document.createElement("div"); row.className = "row";
     const label = document.createElement("span"); label.textContent = (g.used ? "In use" : "Not used yet") + ", ends " + endTime(g.until);
-    const cancel = document.createElement("button"); cancel.textContent = g.used ? "End chat" : "Cancel";
-    cancel.addEventListener("click", async () => { await post("/api/guests/cancel", JSON.stringify({id: g.id})); listGuests(); });
+    const cancel = document.createElement("button"); cancel.textContent = g.used ? "End chat" : "Cancel link";
+    cancel.addEventListener("click", async () => { await post("/api/guests/cancel", JSON.stringify({id: g.id})); $("guestBox").close(); });
     row.append(label, cancel); return row;
   });
   $("guestList").replaceChildren(...rows);
 }
 $("guests").addEventListener("click", () => { $("guestResult").hidden = true; $("guestError").textContent = ""; $("guestBox").showModal(); listGuests(); });
-$("guestClose").addEventListener("click", () => { $("guestLink").value = ""; $("guestBox").close(); });
+$("guestClose").addEventListener("click", () => $("guestBox").close());
+$("guestBox").addEventListener("close", () => { $("guestLink").value = ""; }); // also when closed with Esc: the link is only for showing once
 $("guestMake").addEventListener("click", async () => {
   $("guestError").textContent = "";
   try {
