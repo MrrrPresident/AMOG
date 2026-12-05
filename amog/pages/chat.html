@@ -13,7 +13,19 @@ h1{margin:-8px 0 0;font-size:22px;font-weight:600}#status{color:var(--dim);font-
 #log{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px max(16px,calc((100vw - 820px)/2)) 10px}
 .you{display:flex;flex-direction:column;align-items:flex-end;margin:12px 0 2px}
 .bubble{background:var(--you);padding:8px 14px;border-radius:14px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
-.amog{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 2px}
+.amog{overflow-wrap:anywhere;margin:8px 0 2px;line-height:1.55}
+.line{white-space:pre-wrap;min-height:1em}.gap{height:.6em}
+.amog b{font-weight:650;color:#fff4e8}.amog b.both{font-style:italic}
+.amog code{font:.88em Consolas,"Cascadia Mono",Menlo,monospace;background:var(--panel);border:1px solid var(--edge);border-radius:5px;padding:1px 5px;color:#ffd9a0}
+.amog pre{font:.88em/1.45 Consolas,"Cascadia Mono",Menlo,monospace;background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:10px 12px;margin:8px 0;overflow-x:auto;white-space:pre}
+.li{display:flex;gap:.55em;margin-top:.22em}.li>div{min-width:0;flex:1;white-space:pre-wrap}.mark{flex:none;min-width:.8em;color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums}
+.h1,.h2,.h3,.h4{font-weight:650;color:#fff4e8;line-height:1.3}.h1{font-size:1.3em;margin:.8em 0 .3em}.h2{font-size:1.16em;margin:.75em 0 .28em}.h3{font-size:1.04em;margin:.65em 0 .24em}.h4{color:var(--dim);margin:.55em 0 .2em}
+.amog>:first-child{margin-top:0}
+.amog blockquote{margin:.4em 0;padding:.1em 0 .1em .8em;border-left:3px solid var(--edge);color:var(--dim);white-space:pre-wrap}
+.amog hr{border:0;border-top:1px solid var(--edge);margin:.8em 0}
+.tableBox{overflow-x:auto;margin:.55em 0;border:1px solid var(--edge);border-radius:10px}
+.amog table{border-collapse:collapse;font-size:.93em;width:100%}.amog th,.amog td{padding:6px 10px;text-align:left;vertical-align:top;overflow-wrap:normal;border-top:1px solid var(--edge)}
+.amog tr:first-child th,.amog tr:first-child td{border-top:0}.amog th{color:var(--accent);font-weight:600;background:var(--panel);white-space:nowrap}
 .amog a{color:var(--accent)}.copy{background:none;color:var(--dim);font-size:12px;padding:2px 4px;margin-top:1px;min-height:0}
 figure{margin:10px 0}figure img{display:block;max-width:100%;height:auto;border-radius:8px}figcaption{color:var(--dim);font-size:12.5px;margin-top:3px;overflow-wrap:anywhere}
 .open{display:inline-block;padding:8px 14px;margin:8px 0;border-radius:8px;background:var(--button);color:var(--accent);text-decoration:none}
@@ -52,18 +64,136 @@ const post = (url, body, extra = {}) => fetch(url, {method: "POST", headers: {"X
 const nearEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 140;
 const add = node => { const follow = nearEnd(); log.append(node); if (follow) log.scrollTop = log.scrollHeight; };
 
-// Everything from AMOG or the web goes in as text, never as HTML, so nothing in it can run here.
-function fill(node, raw) {
-  node.replaceChildren();
-  const pattern = /(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s)\]>"'*]+)/g;
-  let at = 0, m;
-  while ((m = pattern.exec(raw))) {
-    node.append(raw.slice(at, m.index));
-    if (m[1]) { const b = document.createElement("b"); b.textContent = m[1].slice(2, -2); node.append(b); }
-    else { const a = document.createElement("a"); a.textContent = m[2]; a.href = m[2]; a.target = "_blank"; a.rel = "noopener noreferrer"; node.append(a); }
+// formatting starts: the same rules as amog/formatting.py. tests/test_pages.py fails if they ever differ.
+const INLINE = new RegExp(
+  "`(?<code>[^`]+)`"
+  + "|\\[(?<label>[^\\]]+)\\]\\((?<target>https?://[^\\s)]+)\\)"
+  + "|(?<url>https?://[^\\s)\\]>\"'*]+)"
+  + "|(?<![\\p{L}\\p{N}_*])\\*\\*\\*(?=\\S)(?<both>.+?)(?<=\\S)\\*\\*\\*(?!\\*)"
+  + "|\\*\\*(?=\\S)(?<bold>.+?)(?<=\\S)\\*\\*(?!\\*)"
+  + "|(?<![\\p{L}\\p{N}_])__(?=\\S)(?<bold2>.+?)(?<=\\S)__(?![\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}_])"
+  + "|(?<![\\p{L}\\p{N}_*])\\*(?=[^\\s*])(?<em>.+?)(?<=[^\\s*])\\*(?![\\p{L}\\p{N}_*])"
+  + "|(?<![\\p{L}\\p{N}_\\\\/])_(?=[^\\s_])(?<em2>.+?)(?<=[^\\s_])_(?![\\p{L}\\p{N}_]|\\.[\\p{L}\\p{N}_])",
+  "gu");
+const FENCE = /^\s*```/, HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/, RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+const BULLET = /^(\s*)[-*+•]\s+(.+)$/, NUMBER = /^(\s*)(\d{1,3})[.)]\s+(.+)$/, QUOTE = /^\s*>\s?(.*)$/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/, TABLE_DIVIDER = /^\s*\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|\s*$/;
+const BOTH = "bold italic";
+const combine = (style, added) => (!style || style === added) ? added : BOTH;
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } }
+function spans(text, style = "") {
+  const found = [];
+  const plain = piece => { if (piece) found.push({text: piece, style}); };
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    const g = m.groups;
+    plain(text.slice(at, m.index));
     at = m.index + m[0].length;
+    if (g.code !== undefined) found.push({text: g.code, style: "code"});
+    else if (g.target !== undefined) { found.push({text: g.label, style: "link", href: g.target}); plain(` (${hostOf(g.target)})`); }
+    else if (g.url !== undefined) { const url = g.url.replace(/[.,;:!?]+$/, ""); found.push({text: url, style: "link", href: url}); plain(g.url.slice(url.length)); }
+    else if (g.both !== undefined) found.push(...spans(g.both, BOTH));
+    else if (g.bold !== undefined || g.bold2 !== undefined) found.push(...spans(g.bold ?? g.bold2, combine(style, "bold")));
+    else found.push(...spans(g.em ?? g.em2, combine(style, "italic")));
   }
-  node.append(raw.slice(at));
+  plain(text.slice(at));
+  return found;
+}
+function tableBlock(rows) {
+  const header = rows.length > 1 && TABLE_DIVIDER.test(rows[1]);
+  const kept = rows.filter(row => !TABLE_DIVIDER.test(row));
+  return {kind: "table", header, rows: kept.map(row => row.trim().slice(1, -1).split("|").map(cell => spans(cell.trim())))};
+}
+function lineBlock(line) {
+  const stripped = line.trimStart(), indent = line.length - stripped.length;
+  let m;
+  if ((m = line.match(HEADING))) return {kind: "heading", level: m[1].length, spans: spans(m[2])};
+  if (RULE.test(line)) return {kind: "rule"};
+  if ((m = line.match(BULLET))) return {kind: "bullet", indent: m[1].length, spans: spans(m[2])};
+  if ((m = line.match(NUMBER))) return {kind: "number", indent: m[1].length, marker: m[2] + ".", spans: spans(m[3])};
+  if ((m = line.match(QUOTE))) return {kind: "quote", spans: spans(m[1])};
+  return {kind: "text", indent, spans: spans(stripped)};
+}
+function parseReply(text) {
+  const lines = text.replaceAll("\r", "").split("\n"), blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (FENCE.test(line)) {
+      let end = i + 1;
+      while (end < lines.length && !FENCE.test(lines[end])) end++;
+      blocks.push({kind: "code", text: lines.slice(i + 1, end).join("\n")}); // no closing yet: still arriving
+      i = end + 1;
+    } else if (TABLE_ROW.test(line)) {
+      let end = i;
+      while (end < lines.length && TABLE_ROW.test(lines[end])) end++;
+      blocks.push(tableBlock(lines.slice(i, end)));
+      i = end;
+    } else if (!line.trim()) {
+      if (blocks.length && blocks[blocks.length - 1].kind !== "blank" && i < lines.length - 1) blocks.push({kind: "blank"});
+      i++;
+    } else { blocks.push(lineBlock(line)); i++; }
+  }
+  return blocks;
+}
+const spansText = items => items.map(item => item.text).join("");
+function plainText(text) {
+  const out = [];
+  for (const block of parseReply(text)) {
+    const pad = " ".repeat(block.indent || 0);
+    if (block.kind === "code") out.push(block.text);
+    else if (block.kind === "table") out.push(...block.rows.map(row => row.map(spansText).join("\t")));
+    else if (block.kind === "bullet") out.push(pad + "• " + spansText(block.spans));
+    else if (block.kind === "number") out.push(pad + block.marker + " " + spansText(block.spans));
+    else if (block.kind === "text") out.push(pad + spansText(block.spans));
+    else if (block.kind === "heading" || block.kind === "quote") out.push(spansText(block.spans));
+    else out.push("");
+  }
+  return out.join("\n").trim();
+}
+// formatting ends
+// Everything from AMOG or the web goes in as text, never as HTML, so nothing in it can run here.
+function addSpans(node, items) {
+  for (const item of items) {
+    let el;
+    if (item.style === "link") { el = document.createElement("a"); el.href = item.href; el.target = "_blank"; el.rel = "noopener noreferrer"; }
+    else if (item.style === "code") el = document.createElement("code");
+    else if (item.style === "bold") el = document.createElement("b");
+    else if (item.style === "italic") el = document.createElement("i");
+    else if (item.style === BOTH) { el = document.createElement("b"); el.className = "both"; }
+    else { node.append(item.text); continue; }
+    el.textContent = item.text; node.append(el);
+  }
+}
+function blockNode(block) {
+  const make = (tag, className) => { const el = document.createElement(tag); if (className) el.className = className; return el; };
+  if (block.kind === "blank") return make("div", "gap");
+  if (block.kind === "rule") return make("hr");
+  if (block.kind === "code") { const pre = make("pre"); pre.textContent = block.text; return pre; }
+  if (block.kind === "table") {
+    const box = make("div", "tableBox"), table = make("table");
+    block.rows.forEach((row, r) => {
+      const tr = make("tr");
+      row.forEach(cell => { const td = make(block.header && r === 0 ? "th" : "td"); addSpans(td, cell); tr.append(td); });
+      table.append(tr);
+    });
+    box.append(table); return box;
+  }
+  if (block.kind === "heading") { const h = make("div", "h" + Math.min(block.level, 4)); addSpans(h, block.spans); return h; }
+  if (block.kind === "quote") { const q = make("blockquote"); addSpans(q, block.spans); return q; }
+  if (block.kind === "bullet" || block.kind === "number") {
+    const li = make("div", "li"), mark = make("span", "mark"), body = make("div");
+    li.style.marginLeft = Math.min(Math.floor(block.indent / 2), 4) * 1.2 + "em";
+    mark.textContent = block.kind === "bullet" ? "•" : block.marker;
+    addSpans(body, block.spans); li.append(mark, body); return li;
+  }
+  const line = make("div", "line");
+  if (block.indent) line.style.paddingLeft = block.indent * .5 + "ch";
+  addSpans(line, block.spans);
+  return line;
+}
+function fill(node, raw) {
+  node.replaceChildren(...parseReply(raw).map(blockNode));
 }
 function copyButton(getText) {
   const b = document.createElement("button"); b.className = "copy"; b.textContent = "Copy";
@@ -93,7 +223,7 @@ function show(ev) {
     current = null;
     const a = document.createElement("a"); a.className = "open"; a.href = ev.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "Open: " + ev.title; add(a);
   } else if (ev.kind === "done") {
-    if (ev.reply) { const copy = ev.reply; add(copyButton(() => copy)); }
+    if (ev.reply) { const copy = plainText(ev.reply); add(copyButton(() => copy)); }
     current = null;
     if (ev.id === mine && ev.reply) speak(ev.reply);
   }

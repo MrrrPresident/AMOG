@@ -8,9 +8,9 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from amog import llm, speech
+from amog import formatting, llm, speech
 from amog.assistant.core import Bot
-from amog.desktop import wave, widgets
+from amog.desktop import reply_view, wave, widgets
 from amog.desktop.theme import ACCENT, BG, CHAT_WIDTH, DIM, EDGE, FONT, PANEL, TEXT, YOU_BUBBLE
 
 try:
@@ -109,6 +109,7 @@ class App:
         self.loading = {"model": True, "voices": True}  # the loading screen stays up until both are False
         self.ready = False
         self.phase = 0.0
+        self.reply = ""  # what's arrived of the reply being shown, drawn again as each piece comes
         self.photos = []  # pictures shown in the conversation; Tk drops images nobody keeps a reference to
         self.send_center = self.add_center = (0, 0, 0)  # set properly by draw_pill() once the pill has a size
         self.send_color = None
@@ -244,6 +245,9 @@ class App:
         log.tag_config("you_copy", justify="right", rmargin=8, spacing1=2)
         log.tag_config("bot_copy", lmargin1=4, spacing1=2, spacing3=6)
         log.tag_config("caption", foreground=DIM, font=(FONT, 9), lmargin1=8, lmargin2=8, spacing3=6)
+        reply_view.setup(log)
+        log.mark_set("reply_start", "end-1c")
+        log.mark_gravity("reply_start", "left")
 
     def build_message_box(self):
         """A rounded pill with a round send button inside."""
@@ -360,26 +364,43 @@ class App:
         self.log.tag_add("you", start, "end-1c")
         self.add_copy_link(text, "you_copy")
 
+    def draw_reply(self):
+        """Draw the reply so far again: a piece arriving can finish a **bold** begun in the last one."""
+        self.log.delete("reply_start", "end-1c")
+        reply_view.show(self.log, self.reply)
+
     def pump(self):
         """Move queued text into the window (runs on the UI thread)."""
         log = self.log
+        reply_grew = False
         while True:
             try:
                 tag, s = out.get_nowait()
             except queue.Empty:
                 break
+            log.config(state="normal")
+            if tag == "bot":
+                if not self.reply:
+                    log.mark_set("reply_start", "end-1c")
+                self.reply += s
+                reply_grew = True
+                continue
+            if reply_grew:
+                self.draw_reply()
+                reply_grew = False
+            self.reply = ""
             if tag == "quit":
                 self.close()
                 return
             if tag == "done":
                 self.entry.config(state="normal")
                 self.entry.focus()
+                log.config(state="disabled")
                 continue
-            log.config(state="normal")
             if tag == "you":
                 self.show_bubble(s.strip())
             elif tag == "copy":  # sent by work() once a reply is complete
-                self.add_copy_link(s, "bot_copy")
+                self.add_copy_link(formatting.plain_text(s), "bot_copy")
             elif tag == "image":
                 picture, caption = s
                 self.photos.append(ImageTk.PhotoImage(picture))
@@ -388,6 +409,11 @@ class App:
                 log.insert("end", f"\n{caption}\n", "caption")
             else:
                 log.insert("end", s, tag)
+            log.see("end")
+            log.config(state="disabled")
+        if reply_grew:
+            log.config(state="normal")
+            self.draw_reply()
             log.see("end")
             log.config(state="disabled")
         self.root.after(50, self.pump)
