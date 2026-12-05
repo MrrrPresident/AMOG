@@ -139,8 +139,12 @@ class App:
                 self.loading[part] = False  # even on an error, so the window never stays locked
 
         threading.Thread(target=load, args=("model", llm.warm_up), daemon=True).start()
+
         # Load every voice now (downloading missing ones) so the first spoken reply isn't delayed.
-        load_voices = lambda: [speech.load_voice(name) for name, _ in speech.VOICES.values()]
+        def load_voices():
+            for name, _ in speech.VOICES.values():
+                speech.load_voice(name)
+
         threading.Thread(target=load, args=("voices", load_voices), daemon=True).start()
 
     def build_window(self):
@@ -188,7 +192,11 @@ class App:
             ("pause", "⏸ Pause", lambda: speech.control("pause")),
             ("skip", "⏩ Skip", lambda: speech.control("skip")),
             ("stop", "■ Stop", speech.stop_speech),
-            ("replay", "↻ Replay", lambda: speech.speak(speech.last_spoken) if speech.last_spoken else None),
+            (
+                "replay",
+                "↻ Replay",
+                lambda: speech.speak(speech.playback.last_spoken) if speech.playback.last_spoken else None,
+            ),
             ("graphs", "▦ Graphs", lambda: self.run_command("/dashboard")),
         ):
             self.buttons[key] = widgets.flat_button(controls, label, command)
@@ -396,7 +404,7 @@ class App:
             if self.splash.cget("text") != text:
                 self.splash.config(text=text)
             return "loading"
-        if speech.speaking:
+        if speech.playback.speaking:
             return "speaking"
         return "thinking" if self.entry["state"] == "disabled" else "idle"
 

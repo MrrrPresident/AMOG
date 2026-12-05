@@ -130,16 +130,24 @@ STOPWORDS = {
 }
 loaded_voices = {}  # voice name -> Piper voice, or False if it failed (don't retry)
 voice_lock = threading.Lock()
-generation = 0  # bumped to cancel speech that is in progress
-speaking = False
 # Playback of the current reply: clips are (pcm, rate) per sentence, index/offset say where we are.
 player = {"clips": [], "index": 0, "offset": 0.0, "paused": False, "done": False, "seq": 0, "started": None}
 player_lock = threading.Lock()
-last_spoken = ""  # for the Replay button
 SOUND_FILES = [Path(tempfile.gettempdir()) / f"amog_voice_{i}.wav" for i in (0, 1)]
 MAX_SENTENCE = 200  # Piper starts babbling ("lblblbl") on sentences much longer than this
 # Code the model writes without ``` fences: calls, assignments, braces, `;` at the end, 4-space indentation.
 LOOKS_LIKE_CODE = re.compile(r"\w\(|\s=\s|[=!<>]=|=>|->|[{}]|;\s*$|^(\t| {4,})(?![-*+•]\s|\d+[.)]\s)")
+
+
+class Playback:
+    """What the voice is doing now, shared between the buttons and the threads that speak."""
+
+    generation = 0  # goes up to tell synthesize() and play_loop() to stop
+    speaking = False
+    last_spoken = ""
+
+
+playback = Playback()
 
 
 def speech_text(text):
@@ -148,17 +156,18 @@ def speech_text(text):
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"`([^`\n]*)`", lambda m: " " if LOOKS_LIKE_CODE.search(m[1]) else m[1], text)  # inline code
     lines = []
-    for line in text.splitlines():  # each line is its own sentence, so lists and tables don't run on
-        if re.fullmatch(r"[\s|:-]*", line) or LOOKS_LIKE_CODE.search(line):  # blank, table divider or code
+    for raw in text.splitlines():  # each line is its own sentence, so lists and tables don't run on
+        if re.fullmatch(r"[\s|:-]*", raw) or LOOKS_LIKE_CODE.search(raw):  # blank, table divider or code
             continue
-        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", line).replace("|", ",")  # list markers, table cells
+        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", raw).replace("|", ",")  # list markers, table cells
         line = re.sub(r"[^\w\s.,!?;:'’\"()%&$€£+/…-]|_", " ", line)  # emoji, arrows, math, markdown
         line = re.sub(r"\s+([,.!?;:])", r"\1", re.sub(r"\s+", " ", line)).strip(" ,")
         if line:
             line = line[:1].upper() + line[1:]  # capitalized, or Piper joins it to the line before
             lines.append(line if line[-1] in ".!?…:;" else line + ".")
     sentences = []
-    for s in re.split(r"(?<=[.!?…])\s+", " ".join(lines)[:4000]):  # shortcut: speaks only the first 4000 characters
+    for part in re.split(r"(?<=[.!?…])\s+", " ".join(lines)[:4000]):  # shortcut: speaks only the first 4000 characters
+        s = part
         while len(s) > MAX_SENTENCE:  # break a run-on at its last comma (or space) before the limit
             cut = s.rfind(", ", 0, MAX_SENTENCE) + 1 or s.rfind(" ", 0, MAX_SENTENCE)
             cut = cut if cut > 0 else MAX_SENTENCE
@@ -185,10 +194,10 @@ def language_runs(text):
     # shortcut: switches voice per sentence only, so a sentence mixing languages gets one voice
     runs = []
     lang = pick_language(text)  # the whole reply's language covers sentences too short to judge
-    for sentence in re.split(r"(?<=[.!?…:])\s+", text):
-        lang = pick_language(sentence, default=lang)
-        if lang == "en":  # the English voice misreads the name; this spelling follows memory.json
-            sentence = re.sub(r"(?i)\bamog\b", "Ah-m-ohg", sentence)
+    for original in re.split(r"(?<=[.!?…:])\s+", text):
+        lang = pick_language(original, default=lang)
+        # The English voice misreads the name; this spelling follows memory.json.
+        sentence = re.sub(r"(?i)\bamog\b", "Ah-m-ohg", original) if lang == "en" else original
         if runs and runs[-1][0] == lang:
             runs[-1] = (lang, runs[-1][1] + " " + sentence)
         else:
@@ -207,7 +216,8 @@ def synth_config(voice, speaker):
             speaker_id = speakers[speaker]
         else:
             print(
-                f"(This voice has no speaker '{speaker}'; using the default. Available: {', '.join(speakers) or 'none'})"
+                f"(This voice has no speaker '{speaker}'; using the default. Available: "
+                f"{', '.join(speakers) or 'none'})"
             )
     return SynthesisConfig(speaker_id=speaker_id, length_scale=SPEECH_PACE, volume=VOICE_VOLUME)
 
@@ -259,12 +269,11 @@ def silence():
 
 
 def stop_speech():
-    global generation, speaking
     with player_lock:
-        generation += 1  # tells synthesize() and play_loop() to stop
+        playback.generation += 1  # tells synthesize() and play_loop() to stop
         player.update(clips=[], index=0, offset=0.0, paused=False, done=False, started=None)
         player["seq"] += 1
-    speaking = False
+    playback.speaking = False
     silence()
 
 
@@ -279,7 +288,7 @@ def synthesize(runs, gen):
             config = synth_config(voice, speaker)
             for chunk in voice.synthesize(text, syn_config=config):  # Piper yields one chunk per sentence
                 with player_lock:
-                    if gen != generation:
+                    if gen != playback.generation:
                         return
                     rate = voice.config.sample_rate
                     gap = bytes(2 * int(rate * SENTENCE_GAP))  # 16-bit silence
@@ -288,13 +297,12 @@ def synthesize(runs, gen):
         print(f"(Voice error: {e})")
     finally:
         with player_lock:
-            if gen == generation:
+            if gen == playback.generation:
                 player["done"] = True
 
 
 def play_loop(gen):
     """Play clips in order, following the buttons' changes to player (runs on its own thread)."""
-    global speaking
     try:
         import winsound  # shortcut: playback is Windows-only, switch to another audio library for Mac/Linux
     except ImportError:
@@ -302,7 +310,7 @@ def play_loop(gen):
         return
     n = 0
     try:
-        while gen == generation:
+        while gen == playback.generation:
             with player_lock:
                 ready = not player["paused"] and player["index"] < len(player["clips"])
                 finished = player["index"] >= len(player["clips"]) and player["done"]
@@ -313,7 +321,7 @@ def play_loop(gen):
                     player["started"] = time.time()
             if finished:
                 break
-            speaking = ready
+            playback.speaking = ready
             if not ready:
                 time.sleep(0.05)
                 continue
@@ -324,16 +332,16 @@ def play_loop(gen):
             path.write_bytes(wav_bytes(pcm[start:], rate))
             winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
             end = time.time() + (len(pcm) - start) / 2 / rate
-            while time.time() < end and player["seq"] == seq and gen == generation:
+            while time.time() < end and player["seq"] == seq and gen == playback.generation:
                 time.sleep(0.03)
             with player_lock:
-                if player["seq"] == seq and gen == generation:  # the sentence ended on its own
+                if player["seq"] == seq and gen == playback.generation:  # the sentence ended on its own
                     player.update(index=player["index"] + 1, offset=0.0, started=None)
     except Exception as e:
         print(f"(Voice error: {e})")
     finally:
-        if gen == generation:
-            speaking = False
+        if gen == playback.generation:
+            playback.speaking = False
 
 
 def control(action):
@@ -356,10 +364,9 @@ def control(action):
 
 
 def speak(text):
-    global last_spoken
     stop_speech()
-    last_spoken = text
+    playback.last_spoken = text
     text = speech_text(text)
     if text:
-        threading.Thread(target=synthesize, args=(language_runs(text), generation), daemon=True).start()
-        threading.Thread(target=play_loop, args=(generation,), daemon=True).start()
+        threading.Thread(target=synthesize, args=(language_runs(text), playback.generation), daemon=True).start()
+        threading.Thread(target=play_loop, args=(playback.generation,), daemon=True).start()

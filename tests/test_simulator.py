@@ -61,9 +61,9 @@ bars = {sim.BENCHMARK: series([(100, 100), (100, 100), (100, 100)]), "AAPL": ser
 p = sim.new_portfolio("2026-01-05")
 p["pending"].append({"decided": "2026-01-05", "decision": 1, "orders": [order("AAPL", 10)]})
 filled = []
-sim.advance(p, bars, "2026-01-05", "2026-01-05", 0, lambda b, f: filled.append(f))
+sim.advance(p, bars, "2026-01-05", "2026-01-05", 0, record_fill=lambda b, f: filled.append(f))
 assert not filled and not p["shares"], "traded on the day it decided"
-sim.advance(p, bars, "2026-01-06", "2026-01-06", 0, lambda b, f: filled.append(f))
+sim.advance(p, bars, "2026-01-06", "2026-01-06", 0, record_fill=lambda b, f: filled.append(f))
 assert filled[0]["date"] == "2026-01-06" and filled[0]["trades"][0]["price"] == 60
 assert abs(p["shares"]["AAPL"] - 10_000 * (1 - sim.SLIPPAGE) / 60) < 1e-9 and p["cash"] == 90_000
 assert abs(p["equity"][-1][1] - (90_000 + p["shares"]["AAPL"] * 70)) < 1e-6 and p["equity"][-1][0] == "2026-01-06"
@@ -141,11 +141,11 @@ assert sim.confidence_record(fills, bars, 5) == {"high": [0, 1]}
 # Random portfolios: beating everything, nothing, or about half reads correctly.
 winners = {s: series([(100, 100), (100, 100 + i)]) for i, s in enumerate(sim.UNIVERSE)}
 start, end = winners["SPY"]["dates"]
-assert sim.random_percentile(10.0, 3, 0, start, end, winners) == 100
-assert sim.random_percentile(-1.0, 3, 0, start, end, winners) == 0
-middle = sim.random_percentile((len(sim.UNIVERSE) - 1) / 2 / 100, 3, 0, start, end, winners)
+assert sim.random_percentile(10.0, 3, 0, (start, end), winners) == 100
+assert sim.random_percentile(-1.0, 3, 0, (start, end), winners) == 0
+middle = sim.random_percentile((len(sim.UNIVERSE) - 1) / 2 / 100, 3, 0, (start, end), winners)
 assert 40 < middle < 60, middle
-assert sim.random_percentile(0.1, 3, 0, start, end, {}) is None
+assert sim.random_percentile(0.1, 3, 0, (start, end), {}) is None
 
 # The schedule, New York time: reads are found, and a decision can't be made once the next open has passed.
 at = lambda text: datetime.fromisoformat(text).replace(tzinfo=NY)
@@ -183,19 +183,23 @@ sim.ask_json = lambda prompt, schema: {
     ],
 }
 now = at("2026-03-02T18:00")
-assert sim.decide("main", p, bars, stories, "S&P flat", session, now)
+assert sim.decide("main", p, bars, stories=stories, moves="S&P flat", session=session, now=now)
 record = sim.read_jsonl("decisions.jsonl")[-1]
 assert p["pending"][0]["decided"] == session and [o["target"] for o in p["pending"][0]["orders"]] == [8.0, 10.0]
 assert (
     any("77.7" in f for f in record["flags"]) and any("news 9" in f for f in record["flags"]) and record["refused"]
 ), record
-log = (storage.KNOWLEDGE_DIR / "market-log" / "market-log-2026-03-02.md").read_text(encoding="utf-8")
+log = (storage.paths.knowledge_dir / "market-log" / "market-log-2026-03-02.md").read_text(encoding="utf-8")
 assert "XOM to 8%" in log and "Flagged" in log
 sim.ask_json = lambda prompt, schema: None
-assert sim.decide("main", p, bars, stories, "", session, now) is False  # the model is down: try again later
+assert (
+    sim.decide("main", p, bars, stories=stories, moves="", session=session, now=now) is False
+)  # the model is down: try again later
 sim.ask_json = lambda prompt, schema: {"summary": "nothing", "orders": []}
 before = len(p["pending"])
-assert sim.decide("main", p, bars, stories, "", session, now) and len(p["pending"]) == before  # holding is allowed
+assert (
+    sim.decide("main", p, bars, stories=stories, moves="", session=session, now=now) and len(p["pending"]) == before
+)  # holding is allowed
 
 # Sources: real citations pass, and the news strategy can't buy on price moves alone.
 three = [{"title": str(i), "summary": "", "link": ""} for i in range(3)]
@@ -214,7 +218,7 @@ sim.ask_json = lambda prompt, schema: {
         {"symbol": "KO", "target_percent": 0, "confidence": "low", "reason": "selling", "source": "data"},
     ],
 }
-assert sim.decide("news", p, bars, stories, "", session, now)
+assert sim.decide("news", p, bars, stories=stories, moves="", session=session, now=now)
 assert [o["symbol"] for o in p["pending"][0]["orders"]] == ["XOM", "KO"]
 assert any("MSFT" in r for r in sim.read_jsonl("decisions.jsonl")[-1]["refused"])
 
@@ -252,7 +256,7 @@ sim.tick(on(40, "07:00"))
 state = sim.load_state()
 assert state["portfolios"]["main"]["decided_through"] == dates[39] and not sim.read_jsonl("decisions.jsonl")
 sim.tick(on(40, "08:31"))
-log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[40]}.md").read_text(encoding="utf-8")
+log = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[40]}.md").read_text(encoding="utf-8")
 assert "## 08:30 New York time" in log and "calm" in log and "(late" not in log
 assert not sim.read_jsonl("decisions.jsonl")  # the morning read isn't a decision time
 mtime = (sim.sim_dir() / "state.json").stat().st_mtime_ns
@@ -271,7 +275,7 @@ sim.tick(on(41, "12:01"))
 state = sim.load_state()
 assert state["portfolios"]["main"]["shares"] and sim.read_jsonl("fills.jsonl")[0]["date"] == dates[41]
 assert state["portfolios"]["main"]["equity"][-1][0] == dates[40]  # today isn't over
-log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[41]}.md").read_text(encoding="utf-8")
+log = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[41]}.md").read_text(encoding="utf-8")
 assert "08:30 New York time" in log and "Not read" in log and "## 12:00" in log  # the morning was missed
 # The PC is off for two days. Coming back after the open is too late for those decisions, but the values still catch up.
 sim.tick(on(44, "10:00"))
@@ -279,7 +283,7 @@ state = sim.load_state()
 main = state["portfolios"]["main"]
 assert main["missed_decisions"] >= 1 and main["decided_through"] == dates[43], main["decided_through"]
 assert main["equity"][-1][0] == dates[43] and len(sim.read_jsonl("decisions.jsonl")) == 4
-log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[44]}.md").read_text(encoding="utf-8")
+log = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[44]}.md").read_text(encoding="utf-8")
 assert "(late" in log
 # No market data: nothing is lost, and the read is tried again.
 before = sim.load_state()["last_check"]
@@ -309,7 +313,7 @@ state["portfolios"]["main"]["equity"][-1][1] = 70_000
 assert "STOP RULE REACHED" in sim.report(state, all_bars)
 state["started"] = (datetime.fromisoformat(dates[44]) - timedelta(days=31)).date().isoformat()
 sim.write_due_reports(state, all_bars, on(44, "12:00"))
-path = storage.KNOWLEDGE_DIR / "simulation-reports" / "report-after-1-month.md"
+path = storage.paths.knowledge_dir / "simulation-reports" / "report-after-1-month.md"
 assert path.exists() and state["reports_done"] == [30]
 path.unlink()
 sim.write_due_reports(state, all_bars, on(44, "12:00"))
@@ -389,13 +393,17 @@ assert (
 assert sim.lessons_for("main") == []
 assert "approved" in sim.lessons_command("approve 1")
 assert sim.lessons_for("main") == ["Be careful with oil buys."]
-assert "Be careful" in (storage.KNOWLEDGE_DIR / "lessons" / "lessons-main.md").read_text(encoding="utf-8")
+assert "Be careful" in (storage.paths.knowledge_dir / "lessons" / "lessons-main.md").read_text(encoding="utf-8")
 seen = []
 sim.ask_json = lambda prompt, schema: seen.append(prompt) or {"summary": "s", "orders": []}
 p = sim.new_portfolio(session)
-assert sim.decide("main", p, bars, stories, "", session, now) and "Be careful with oil buys." in seen[-1]
 assert (
-    sim.decide("trend", p, bars, stories, "", session, now) and "Be careful with oil buys." not in seen[-1]
+    sim.decide("main", p, bars, stories=stories, moves="", session=session, now=now)
+    and "Be careful with oil buys." in seen[-1]
+)
+assert (
+    sim.decide("trend", p, bars, stories=stories, moves="", session=session, now=now)
+    and "Be careful with oil buys." not in seen[-1]
 )  # its own lessons only
 assert "rejected" in sim.lessons_command("reject 1") and sim.lessons_for("main") == []
 sim.sim_dir().joinpath("lessons.json").write_text("not json", encoding="utf-8")
@@ -497,4 +505,6 @@ sim.LOCK = real_lock
 
 assert "simulation" in storage.DATA_ITEMS
 shutil.rmtree(TEST_DATA, ignore_errors=True)
+
+
 print("ok")

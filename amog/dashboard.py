@@ -24,7 +24,7 @@ def page_path():
     return sim.sim_dir() / "dashboard.html"
 
 
-def random_band(holdings, cash_share, dates, start, bars, count=2000, seed=7):
+def random_band(holdings, cash_share, dates, start, bars, *, count=2000, seed=7):
     """The range holding the middle 90% of random portfolios on each date: [[date, low %, high %], ...]."""
     usable = [s for s in sim.UNIVERSE if sim.price(bars, s, start)]
     if not usable or not dates:
@@ -58,7 +58,7 @@ def build_data(state, bars, now=None):
         market = market_end / market_start - 1 if market_start and market_end else None
         beat = (
             sim.random_percentile(
-                gain, np.mean([r[2] for r in days]), np.mean([r[3] for r in days]), start, days[-1][0], bars
+                gain, np.mean([r[2] for r in days]), np.mean([r[3] for r in days]), (start, days[-1][0]), bars
             )
             if days
             else None
@@ -126,7 +126,7 @@ def build_data(state, bars, now=None):
             {k: d.get(k) for k in ("portfolio", "session", "summary", "orders", "refused", "flags", "news")}
             for d in decisions[-60:]
         ][::-1],
-        "lessons": [l for l in sim.load_lessons() if l["status"] != "rejected"][::-1],
+        "lessons": [lesson for lesson in sim.load_lessons() if lesson["status"] != "rejected"][::-1],
     }
 
 

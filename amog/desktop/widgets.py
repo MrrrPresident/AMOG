@@ -10,10 +10,19 @@ def pill_image(w, h, button_color):
     """The message box as an antialiased image: Tk's canvas draws jagged curves.
     A pill with a 1 px border, and a round send button in its right end."""
     r, bx, br = h / 2, w - h / 2, h / 2 - 8
-    cover = lambda d: min(1.0, max(0.0, 0.5 - d))  # how much of a pixel lies inside an edge d px away
-    rgb = lambda c: [int(c[i : i + 2], 16) for i in (1, 3, 5)]  # numbers, not hex, for speed per pixel
+
+    def cover(d):
+        """How much of a pixel lies inside an edge d px away."""
+        return min(1.0, max(0.0, 0.5 - d))
+
+    def rgb(c):
+        """Numbers, not hex, for speed per pixel."""
+        return [int(c[i : i + 2], 16) for i in (1, 3, 5)]
+
     bg, edge, panel, button = rgb(theme.BG), rgb(theme.EDGE), rgb(theme.PANEL), rgb(button_color)
-    mix = lambda a, b, t: [p + (q - p) * t for p, q in zip(a, b, strict=False)]
+
+    def mix(a, b, t):
+        return [p + (q - p) * t for p, q in zip(a, b, strict=False)]
 
     def pixel(x, y):
         dx = max(r - x, 0.0, x - (w - r))  # distance beyond the straight middle part

@@ -55,7 +55,10 @@ def check_claims(answer, sources, suspects):
         f"SOURCES:\n{sources}\n\nANSWER:\n{answer}"
     )
     if suspects:
-        prompt += f"\n\nThese numbers in the answer don't appear in the sources; list each unless it is a correct sum from them: {', '.join(suspects)}"
+        prompt += (
+            f"\n\nThese numbers in the answer don't appear in the sources; list each unless it is a correct sum from "
+            f"them: {', '.join(suspects)}"
+        )
     schema = {
         "type": "object",
         "properties": {"unsupported": {"type": "array", "items": {"type": "string"}}},

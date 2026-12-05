@@ -41,13 +41,22 @@ def find_data_dir():
     return folder
 
 
+class DataPaths:
+    """Where each piece of data is now. It changes as one, because /moveto moves all of it."""
+
+    def use(self, folder):
+        self.data_dir = folder
+        self.memory_file = folder / "memory.json"
+        self.feeds_file = folder / "feeds.json"
+        self.knowledge_dir = folder / "knowledge"  # drop files here; AMOG's own notes go in knowledge/notes
+        self.knowledge_index = folder / "knowledge_index.sqlite"  # safe to delete: it is rebuilt from the folder
+
+
+paths = DataPaths()
+
+
 def use_data_dir(folder):
-    global DATA_DIR, MEMORY_FILE, FEEDS_FILE, KNOWLEDGE_DIR, KNOWLEDGE_INDEX
-    DATA_DIR = folder
-    MEMORY_FILE = folder / "memory.json"
-    FEEDS_FILE = folder / "feeds.json"
-    KNOWLEDGE_DIR = folder / "knowledge"  # drop files here; AMOG's own notes go in knowledge/notes
-    KNOWLEDGE_INDEX = folder / "knowledge_index.sqlite"  # safe to delete: it is rebuilt from the folder
+    paths.use(folder)
 
 
 def item_size(path):
@@ -57,7 +66,7 @@ def item_size(path):
 
 
 def data_size():
-    return sum(item_size(DATA_DIR / item) for item in DATA_ITEMS)
+    return sum(item_size(paths.data_dir / item) for item in DATA_ITEMS)
 
 
 def human_size(bytes_):
@@ -79,14 +88,15 @@ def same_contents(source, copy):
 
 
 def move_data(target):
-    """Move all the data to `target`: copy, check, switch, and only then delete the old copy. Raises ValueError/OSError."""
+    """Move all the data to `target`: copy, check, switch, and only then delete the old copy. Raises
+    ValueError/OSError."""
     target = Path(target).expanduser().resolve()
     if (config.BASE / "market_watch.lock").exists():
         raise ValueError("the market watch is working on this data right now. Try again in a few minutes")
-    items = [DATA_DIR / item for item in DATA_ITEMS if (DATA_DIR / item).exists()]
-    if target == DATA_DIR.resolve():
+    items = [paths.data_dir / item for item in DATA_ITEMS if (paths.data_dir / item).exists()]
+    if target == paths.data_dir.resolve():
         raise ValueError("the data is already there")
-    if target.is_relative_to(KNOWLEDGE_DIR.resolve()):
+    if target.is_relative_to(paths.knowledge_dir.resolve()):
         raise ValueError("that folder is inside the knowledge folder being moved")
     clashes = [item.name for item in items if (target / item.name).exists()]
     if clashes:

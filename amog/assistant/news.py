@@ -79,5 +79,5 @@ class NewsMixin:
             return
         name, url = parts[0].lower(), parts[1]
         self.feeds[name] = url
-        storage.save_json(storage.FEEDS_FILE, self.feeds)
+        storage.save_json(storage.paths.feeds_file, self.feeds)
         print(f"bot> Added feed '{name}'. Try /news {name}")

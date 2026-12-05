@@ -171,15 +171,15 @@ with tempfile.TemporaryDirectory() as folder:
     assert calls[-1] is True
 
     # Knowledge folder: new, changed and deleted files are tracked; odd queries and bad files don't break it.
-    storage.KNOWLEDGE_DIR, storage.KNOWLEDGE_INDEX = folder / "knowledge", folder / "index.sqlite"
-    storage.KNOWLEDGE_DIR.mkdir()
+    storage.paths.knowledge_dir, storage.paths.knowledge_index = folder / "knowledge", folder / "index.sqlite"
+    storage.paths.knowledge_dir.mkdir()
     assert knowledge.search_knowledge("anything") == [] and knowledge.search_knowledge('"-*') == []
-    doc = storage.KNOWLEDGE_DIR / "cabin.txt"
+    doc = storage.paths.knowledge_dir / "cabin.txt"
     doc.write_text("The cabin key is under the blue rock.", encoding="utf-8")
-    (storage.KNOWLEDGE_DIR / "page.html").write_text(
+    (storage.paths.knowledge_dir / "page.html").write_text(
         "<script>hidden()</script><p>Ferries &amp; boats</p>", encoding="utf-8"
     )
-    (storage.KNOWLEDGE_DIR / "picture.png").write_bytes(b"\x89PNG\0\0")
+    (storage.paths.knowledge_dir / "picture.png").write_bytes(b"\x89PNG\0\0")
     assert knowledge.search_knowledge('cabin AND "key"-')[0][0] == "cabin.txt"
     assert knowledge.search_knowledge("ferries")[0][1] == "Ferries & boats" and not knowledge.search_knowledge("hidden")
     doc.write_text("The cabin key moved to the shed, a longer sentence.", encoding="utf-8")
@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory() as folder:
         == "Saved as note-evil-topic.md."
     )
     b.run_tool("save_note", {"title": "evil topic", "content": "second zebra"})
-    note = storage.KNOWLEDGE_DIR / "notes" / "note-evil-topic.md"
+    note = storage.paths.knowledge_dir / "notes" / "note-evil-topic.md"
     assert "first zebra" in note.read_text(encoding="utf-8") and "second zebra" in note.read_text(encoding="utf-8")
     assert "zebra" in b.run_tool("search_knowledge", {"query": "zebra"})
 
@@ -302,7 +302,9 @@ with tempfile.TemporaryDirectory() as folder:
         requests.post = real_post
 
     # Matching files reach the model on their own, only when two uncommon words match, and only for that message.
-    (storage.KNOWLEDGE_DIR / "boat.txt").write_text("The sailboat engines need servicing in spring.", encoding="utf-8")
+    (storage.paths.knowledge_dir / "boat.txt").write_text(
+        "The sailboat engines need servicing in spring.", encoding="utf-8"
+    )
     assert "spring" in knowledge.relevant_knowledge("when do sailboat engine repairs happen?")
     for message in (
         "hello",
@@ -316,7 +318,7 @@ with tempfile.TemporaryDirectory() as folder:
     b.stream_reply = lambda think, tools: prompts.append(b.system_prompt()) or ("Fine.", [])
     b.handle("do sailboat engines rust?")
     assert "servicing in spring" in prompts[0] and "servicing in spring" not in b.system_prompt()
-    (storage.KNOWLEDGE_DIR / "boat.txt").unlink()
+    (storage.paths.knowledge_dir / "boat.txt").unlink()
 
     # The model is told which files exist, and the list stays short.
     assert "cabin" not in knowledge.knowledge_files() and "page.html" in knowledge.knowledge_files()
@@ -504,7 +506,7 @@ finally:
 storage.use_data_dir(TEST_DATA)  # the folder above is gone
 
 # Moving the data: everything arrives intact, nothing is overwritten, and a failed copy leaves the old data alone.
-real_location, real_dir = storage.LOCATION_FILE, storage.DATA_DIR
+real_location, real_dir = storage.LOCATION_FILE, storage.paths.data_dir
 with tempfile.TemporaryDirectory() as folder:
     folder = Path(folder)
     old, new = folder / "old", folder / "drive" / "new"
@@ -513,14 +515,17 @@ with tempfile.TemporaryDirectory() as folder:
     try:
         assert storage.find_data_dir() == config.BASE
         storage.use_data_dir(old)
-        assert storage.MEMORY_FILE == old / "memory.json" and storage.KNOWLEDGE_INDEX == old / "knowledge_index.sqlite"
+        assert (
+            storage.paths.memory_file == old / "memory.json"
+            and storage.paths.knowledge_index == old / "knowledge_index.sqlite"
+        )
         (old / "memory.json").write_text('["a fact"]', encoding="utf-8")
         (old / "feeds.json").write_text("{}", encoding="utf-8")
         knowledge.save_note("Kept", "important words")
         assert knowledge.search_knowledge("important")
         b = Bot()
         b.handle(f'/moveto "{new}"')
-        assert storage.DATA_DIR == new.resolve() and storage.find_data_dir() == new.resolve()
+        assert storage.paths.data_dir == new.resolve() and storage.find_data_dir() == new.resolve()
         assert (
             not (old / "memory.json").exists()
             and not (old / "knowledge").exists()
@@ -539,7 +544,9 @@ with tempfile.TemporaryDirectory() as folder:
                 raise AssertionError(bad)
             except ValueError:
                 pass
-        assert (taken / "memory.json").read_text(encoding="utf-8") == "theirs" and storage.DATA_DIR == new.resolve()
+        assert (taken / "memory.json").read_text(
+            encoding="utf-8"
+        ) == "theirs" and storage.paths.data_dir == new.resolve()
 
         # A copy that fails its check is cleaned up, and the data stays put.
         real_cmp, filecmp.cmp = filecmp.cmp, lambda *a, **k: False
@@ -552,7 +559,7 @@ with tempfile.TemporaryDirectory() as folder:
         finally:
             filecmp.cmp = real_cmp
         assert not list((folder / "bad").iterdir()) and (new / "memory.json").exists()
-        assert storage.LOCATION_FILE.read_text(encoding="utf-8") == before and storage.DATA_DIR == new.resolve()
+        assert storage.LOCATION_FILE.read_text(encoding="utf-8") == before and storage.paths.data_dir == new.resolve()
 
         # A missing drive stops the bot instead of starting it with empty memory.
         storage.LOCATION_FILE.write_text(str(folder / "unplugged"), encoding="utf-8")
@@ -673,13 +680,13 @@ assert verification.fit_sources(["a", "b"]) == "a\n\nb" and verification.fit_sou
 
 # Notes record what couldn't be confirmed when they were saved.
 with tempfile.TemporaryDirectory() as folder:
-    real_dir = storage.DATA_DIR
+    real_dir = storage.paths.data_dir
     storage.use_data_dir(Path(folder))
     try:
         b = Bot()
         b.evidence = ["The rate is 2.50."]
         b.run_tool("save_note", {"title": "Rates", "content": "It is 2.50 and also 77.7, see https://fake.com/x"})
-        written = (storage.KNOWLEDGE_DIR / "notes" / "note-rates.md").read_text(encoding="utf-8")
+        written = (storage.paths.knowledge_dir / "notes" / "note-rates.md").read_text(encoding="utf-8")
         assert "check these: 77.7, https://fake.com/x" in written, written
 
         # Official figures reach the model as sources, and a failed fetch never breaks the question.
@@ -724,9 +731,9 @@ with tempfile.TemporaryDirectory() as folder:
         ) and not patterns.ASKS_US_CPI.search("inflation in Canada")
 
         # File names are searchable, and an index from before that change is rebuilt from the folder.
-        (storage.KNOWLEDGE_DIR / "budget.csv").write_text("roof,4200", encoding="utf-8")
+        (storage.paths.knowledge_dir / "budget.csv").write_text("roof,4200", encoding="utf-8")
         assert knowledge.search_knowledge("budget")[0][0] == "budget.csv"
-        db = sqlite3.connect(storage.KNOWLEDGE_INDEX)
+        db = sqlite3.connect(storage.paths.knowledge_index)
         db.executescript(
             "DROP TABLE chunks; DROP TABLE files; CREATE TABLE files (path TEXT PRIMARY KEY, stamp TEXT);"
             "CREATE VIRTUAL TABLE chunks USING fts5(path UNINDEXED, text);"
@@ -739,15 +746,15 @@ with tempfile.TemporaryDirectory() as folder:
         knowledge.embed = lambda texts: [
             next((v for word, v in vectors.items() if word in t), [0.0, 1.0]) for t in texts
         ]
-        (storage.KNOWLEDGE_DIR / "panels.txt").write_text("solar panels cost 12900", encoding="utf-8")
+        (storage.paths.knowledge_dir / "panels.txt").write_text("solar panels cost 12900", encoding="utf-8")
         assert any(f == "panels.txt" for f, _ in knowledge.search_knowledge("photovoltaic"))
         assert not knowledge.search_knowledge("photovoltaic", meaning_only=True) == []
         assert not any(f == "panels.txt" for f, _ in knowledge.search_knowledge("pizza", meaning_only=True))
-        (storage.KNOWLEDGE_DIR / "panels.txt").unlink()
+        (storage.paths.knowledge_dir / "panels.txt").unlink()
         assert knowledge.search_knowledge("photovoltaic") == [] or all(
             f != "panels.txt" for f, _ in knowledge.search_knowledge("photovoltaic")
         )
-        db = sqlite3.connect(storage.KNOWLEDGE_INDEX)
+        db = sqlite3.connect(storage.paths.knowledge_index)
         assert (
             db.execute("SELECT COUNT(*) FROM vectors WHERE chunk NOT IN (SELECT rowid FROM chunks)").fetchone()[0] == 0
         )
@@ -759,7 +766,7 @@ with tempfile.TemporaryDirectory() as folder:
         from datetime import datetime as moment
         from datetime import timedelta
 
-        path = storage.DATA_DIR / "predictions.jsonl"
+        path = storage.paths.data_dir / "predictions.jsonl"
         b = Bot()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

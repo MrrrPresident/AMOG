@@ -26,7 +26,8 @@ def strip_leaked_thought(raw, final=False):
 
 
 def complete(messages, schema=None, temperature=None, timeout=300):
-    """The model's whole reply in one piece. Raises requests or JSON errors, so each caller decides what a failure means."""
+    """The model's whole reply in one piece. Raises requests or JSON errors, so each caller decides what a failure
+    means."""
     options = dict(config.LOAD_OPTIONS)
     if temperature is not None:
         options["temperature"] = temperature

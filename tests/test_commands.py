@@ -196,7 +196,7 @@ assert (
 # An argument can't turn a read-only screen into a change: it never approves a lesson, and a chart gets only ticker characters.
 from amog import simulator
 
-storage.DATA_DIR.joinpath("simulation").mkdir(exist_ok=True)
+storage.paths.data_dir.joinpath("simulation").mkdir(exist_ok=True)
 simulator.save_lessons([{"id": 3, "portfolio": "main", "text": "t", "evidence": "e", "status": "pending"}])
 for attempt in (
     {"command": "lessons", "argument": "approve 3"},
@@ -218,7 +218,7 @@ assert schema["function"]["parameters"]["properties"]["command"]["enum"] == list
 assert b.run_tool("show_image", {}) == "The tool call had no query."  # the other tools still work the same way
 
 # A change spotted in a sentence, in any language: nothing happens until the user says yes.
-storage.DATA_DIR.joinpath("knowledge").mkdir(exist_ok=True)
+storage.paths.data_dir.joinpath("knowledge").mkdir(exist_ok=True)
 said = lambda *a, **k: None
 
 

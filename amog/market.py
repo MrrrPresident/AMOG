@@ -136,7 +136,8 @@ def stock_report(details, dates, closes, volumes):
     last = closes[-1]
     lines = [
         f"{details.get('symbol')} ({details.get('longName') or details.get('shortName') or 'name unknown'}, "
-        f"{details.get('fullExchangeName', 'exchange unknown')}, prices in {details.get('currency', 'unknown currency')})",
+        f"{details.get('fullExchangeName', 'exchange unknown')}, prices in "
+        f"{details.get('currency', 'unknown currency')})",
         f"Latest price: {last:,.2f} on {dates[-1]:%Y-%m-%d} (market data can be delayed)",
     ]
     for label, days_back in (("1 day", 1), ("1 month", 21), ("6 months", 126), ("about 1 year", len(closes) - 1)):
@@ -168,8 +169,13 @@ def price_chart_png(details, dates, closes):
     font = ImageFont.load_default(24)
     low, high = min(closes), max(closes)
     span = (high - low) or 1
-    x = lambda i: left + i * (width - left - right) / max(len(closes) - 1, 1)
-    y = lambda v: top + (high - v) / span * (height - top - bottom)
+
+    def x(i):
+        return left + i * (width - left - right) / max(len(closes) - 1, 1)
+
+    def y(v):
+        return top + (high - v) / span * (height - top - bottom)
+
     for step in range(5):
         value = low + span * step / 4
         draw.line([(left, y(value)), (width - right, y(value))], fill="#33241c")

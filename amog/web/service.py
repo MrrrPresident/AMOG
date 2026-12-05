@@ -36,9 +36,11 @@ def install():
         raise SystemExit("Choose a password first:  python web.py --set-password")
     runner = Path(sys.executable).with_name("pythonw.exe")
     script = (
-        f"$a = New-ScheduledTaskAction -Execute '{runner}' -Argument '\"{config.BASE / 'web.py'}\"' -WorkingDirectory '{config.BASE}';"
+        f"$a = New-ScheduledTaskAction -Execute '{runner}' -Argument '\"{config.BASE / 'web.py'}\"' -WorkingDirectory "
+        f"'{config.BASE}';"
         "$t = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME;"
-        "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero);"
+        "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances "
+        "IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero);"
         f"Register-ScheduledTask -TaskName '{TASK_NAME}' -Action $a -Trigger $t -Settings $s -Force | Out-Null;"
         f"Start-ScheduledTask -TaskName '{TASK_NAME}'"
     )
@@ -61,7 +63,7 @@ def set_password():
     try:
         auth.save_password(first)
     except ValueError as e:
-        raise SystemExit(f"Nothing changed: {e}.")
+        raise SystemExit(f"Nothing changed: {e}.") from e
     print("Saved. Only a salted hash is stored. Restart AMOG if it's running, to log out other devices.")
 
 

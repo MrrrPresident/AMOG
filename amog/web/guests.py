@@ -46,7 +46,8 @@ class GuestBook:
         return visit.id, token, visit.until
 
     def join(self, token):
-        """Use a link: (session token, seconds left), or None if it has ended or was already used. It works exactly once."""
+        """Use a link: (session token, seconds left), or None if it has ended or was already used. It works exactly
+        once."""
         wanted = digest(token)
         with self.lock:
             self._sweep()

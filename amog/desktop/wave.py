@@ -153,56 +153,76 @@ def save_wave(saved):
         pass
 
 
-def draw_entity(canvas, t, state):
-    """Draw one animation frame: background, halos, seven glowing waves, core, orbits and sparks."""
-    canvas.delete("anim")
-    w, h = canvas.winfo_width(), canvas.winfo_height()
-    cx, cy, s = w / 2, h / 2, min(w / 1440, h / 600)
-    amps, core, speed = entity_targets(t, state)
-    entity["amps"] = [a + (b - a) * 0.22 for a, b in zip(entity["amps"], amps, strict=False)]  # ease, so states blend
-    entity["core"] += (core - entity["core"]) * 0.22
-    entity["phase"] += 0.05 * speed
+def draw_oval(canvas, view, r, ry, color, *, tag="anim"):
+    cx, cy, _ = view
+    canvas.create_oval(cx - r, cy - ry, cx + r, cy + ry, fill=color, outline="", tags=tag)
 
-    def oval(r, ry, color, tag="anim"):
-        canvas.create_oval(cx - r, cy - ry, cx + r, cy + ry, fill=color, outline="", tags=tag)
 
-    if entity["size"] != (w, h):  # background and halos never move: draw them again only on resize
-        entity["size"] = (w, h)
-        canvas.delete("all")
-        squash = min(1.0, h / 2 / (450 * SPREAD * s))  # flatten the round glow so the canvas edge never cuts it
-        entity["squash"] = squash
-        for i in range(BG_RINGS, 0, -1):  # background: the frame's radial gradient
-            u = i / BG_RINGS
-            oval(720 * SPREAD * s * u, 450 * SPREAD * s * squash * u, gradient(BG_STOPS, u), "still")
-        for i in range(HALO_RINGS, 0, -1):  # halos
-            r = 440 * SPREAD * i / HALO_RINGS
-            oval(r * s, r * s * squash, back_color(r), "still")
+def draw_still_background(canvas, view, h):
+    """The background and halos never move, so they're drawn again only on resize."""
+    s = view[2]
+    canvas.delete("all")
+    squash = min(1.0, h / 2 / (450 * SPREAD * s))  # flatten the round glow so the canvas edge never cuts it
+    entity["squash"] = squash
+    for i in range(BG_RINGS, 0, -1):  # background: the frame's radial gradient
+        u = i / BG_RINGS
+        color = gradient(BG_STOPS, u)
+        draw_oval(canvas, view, 720 * SPREAD * s * u, 450 * SPREAD * s * squash * u, color, tag="still")
+    for i in range(HALO_RINGS, 0, -1):  # halos
+        r = 440 * SPREAD * i / HALO_RINGS
+        draw_oval(canvas, view, r * s, r * s * squash, back_color(r), tag="still")
 
-    # Aura: extra light that swells with the waves' energy, between the halos and the waves.
+
+def draw_aura(canvas, view):
+    """Extra light that swells with the waves' energy, between the halos and the waves.
+
+    Returns behind(r, base), the color painted at distance r this frame: the aura's ring there, else the still glow.
+    """
+    s = view[2]
     energy = sum(entity["amps"]) / sum(w[6] for w in WAVES)
     aura = 260 * (0.7 + 0.5 * energy)
-
     aura_rings = [  # ring i covers radius up to aura * i / 10
         theme.lerp_color(drawn_back(aura * i / 10), "#ff9a4d", 0.16 * energy * (1 - i / 11)) for i in range(11)
     ]
 
     def behind(r, base=None):
-        """The color painted at distance r this frame: the aura's ring there, else the still glow."""
         if r >= aura:
             return base or drawn_back(r)
         return aura_rings[max(1, math.ceil(10 * r / aura))]
 
     for i in range(10, 0, -1):
         r = aura * i / 10
-        oval(r * s, r * s * entity["squash"], aura_rings[i])
+        draw_oval(canvas, view, r * s, r * s * entity["squash"], aura_rings[i])
+    return behind
+
+
+def draw_stroke(canvas, pts, bases, look):
+    """One wave, in pieces, so the stroke can fade out at both ends like the design."""
+    edge, mid, width, glow, s = look
+    for is_glow, step in ((True, 8), (False, 4)):
+        for j in range(0, 64, step):  # the blurry glow needs only half as many pieces as the line
+            u = (XS[j + step // 2] + 1) / 2
+            alpha = min(1.0, min(u, 1 - u) / 0.3) ** 2  # squared so the ends, where all waves meet, vanish
+            if alpha * (0.3 if is_glow else 1.0) < (0.06 if is_glow else 0.03):
+                continue  # invisible anyway, and one flat color over several glow rings would show a band
+            color = theme.lerp_color(edge, mid, max(0.0, 1 - abs(u - 0.5) / 0.2))
+            base = bases[j + step // 2]
+            if is_glow:
+                fill, lw = theme.lerp_color(base, color, alpha * 0.3), max(2.0, glow * s * 1.8)
+            else:
+                fill, lw = theme.lerp_color(base, color, alpha), max(1.0, width * s * 1.2)
+            flat = [v for p in pts[j : j + step + 1] for v in p]
+            canvas.create_line(*flat, fill=fill, width=lw, capstyle="round", smooth=True, tags="anim")
+
+
+def draw_waves(canvas, view, limit, behind):
+    """Peaks are squeezed softly below `limit`, so the canvas edge never cuts a wave."""
+    cx, cy, s = view
     bases = [
         behind(abs(x) * 680, b) for x, b in zip(XS, XS_BASE, strict=False)
     ]  # so faint wave ends match what's behind
-
-    limit = h / 2 * 0.92  # peaks are squeezed softly below this, so the canvas edge never cuts a wave
-    for k, ((cycles, power, edge, mid, width, glow, _, _), (direction, ripple, bulge)) in enumerate(
-        zip(WAVES, WAVE_STYLE, strict=False)
-    ):
+    for k, (wave, (direction, ripple, bulge)) in enumerate(zip(WAVES, WAVE_STYLE, strict=False)):
+        cycles, power, edge, mid, width, glow, _, _ = wave
         phase = entity["phase"] * (0.7 + 0.12 * k) * direction
         pts = []
         for x in XS:
@@ -210,31 +230,25 @@ def draw_entity(canvas, t, state):
             shape *= (1 + bulge * math.sin(1.3 * math.pi * x + 0.35 * phase)) / (1 + 0.5 * ripple)
             y = entity["amps"][k] * s * (1 - x * x) ** power * shape
             pts.append((cx + x * 680 * s, cy - limit * math.tanh(y / limit)))
-        for is_glow, step in ((True, 8), (False, 4)):  # pieces, so the stroke can fade out at both ends like the design
-            for j in range(0, 64, step):  # the blurry glow needs only half as many pieces as the line
-                u = (XS[j + step // 2] + 1) / 2
-                alpha = min(1.0, min(u, 1 - u) / 0.3) ** 2  # squared so the ends, where all waves meet, vanish
-                if alpha * (0.3 if is_glow else 1.0) < (0.06 if is_glow else 0.03):
-                    continue  # invisible anyway, and one flat color over several glow rings would show a band
-                color = theme.lerp_color(edge, mid, max(0.0, 1 - abs(u - 0.5) / 0.2))
-                base = bases[j + step // 2]
-                if is_glow:
-                    fill, lw = theme.lerp_color(base, color, alpha * 0.3), max(2.0, glow * s * 1.8)
-                else:
-                    fill, lw = theme.lerp_color(base, color, alpha), max(1.0, width * s * 1.2)
-                flat = [v for p in pts[j : j + step + 1] for v in p]
-                canvas.create_line(*flat, fill=fill, width=lw, capstyle="round", smooth=True, tags="anim")
+        draw_stroke(canvas, pts, bases, (edge, mid, width, glow, s))
 
-    for i in range(8, 0, -1):  # core: only its bright middle, so it doesn't hide the waves with dark rings
+
+def draw_core(canvas, view, behind):
+    """Only its bright middle, so it doesn't hide the waves with dark rings."""
+    s = view[2]
+    for i in range(8, 0, -1):
         r = 45 * entity["core"] * i / 8
         c = behind(r)
         for radius, color, alpha, blur in CORES:
             c = theme.lerp_color(c, color, glow_alpha(r, radius * entity["core"], alpha, blur * entity["core"]))
-        oval(r * s, r * s, c)
+        draw_oval(canvas, view, r * s, r * s, c)
 
+
+def draw_orbits(canvas, view, behind):
+    cx, cy, s = view
     tilt = math.radians(-12 + 7 * math.sin(entity["phase"] * 0.25))  # the rings rock gently
-    for rx, ry, opacity in ORBITS:
-        rx, ry = rx * (0.9 + 0.1 * entity["core"]), ry * (0.9 + 0.1 * entity["core"])
+    for orbit_x, orbit_y, opacity in ORBITS:
+        rx, ry = orbit_x * (0.9 + 0.1 * entity["core"]), orbit_y * (0.9 + 0.1 * entity["core"])
         ring = []
         for i in range(49):
             a = 2 * math.pi * i / 48
@@ -246,11 +260,34 @@ def draw_entity(canvas, t, state):
         ring_color = theme.lerp_color(behind(rx * 0.8), "#ffcf8a", opacity)
         canvas.create_line(*ring, fill=ring_color, width=1, smooth=True, tags="anim")
 
-    for x, y, size, opacity, color, ph, drift in SPARKS:  # sparks float upward, sway, and twinkle
-        y = (y + 300 - entity["phase"] * drift) % 600 - 300  # wraps from the top back to the bottom
-        x += 14 * math.sin(entity["phase"] * 0.4 + ph)
+
+def draw_sparks(canvas, view, t, behind):
+    """Sparks float upward, sway, and twinkle."""
+    cx, cy, s = view
+    for spark_x, spark_y, size, opacity, color, ph, drift in SPARKS:
+        y = (spark_y + 300 - entity["phase"] * drift) % 600 - 300  # wraps from the top back to the bottom
+        x = spark_x + 14 * math.sin(entity["phase"] * 0.4 + ph)
         r = max(0.9, size * s * 0.9)
         twinkle = opacity * (0.55 + 0.45 * math.sin(t * 1.3 + ph)) * min(1.0, (300 - abs(y)) / 70)  # fade at the edges
         px, py = cx + x * s, cy + y * s
         fill = theme.lerp_color(behind(math.hypot(x, y)), color, twinkle)
         canvas.create_oval(px - r, py - r, px + r, py + r, fill=fill, outline="", tags="anim")
+
+
+def draw_entity(canvas, t, state):
+    """Draw one animation frame: background, halos, seven glowing waves, core, orbits and sparks."""
+    canvas.delete("anim")
+    w, h = canvas.winfo_width(), canvas.winfo_height()
+    view = (w / 2, h / 2, min(w / 1440, h / 600))
+    amps, core, speed = entity_targets(t, state)
+    entity["amps"] = [a + (b - a) * 0.22 for a, b in zip(entity["amps"], amps, strict=False)]  # ease, so states blend
+    entity["core"] += (core - entity["core"]) * 0.22
+    entity["phase"] += 0.05 * speed
+    if entity["size"] != (w, h):
+        entity["size"] = (w, h)
+        draw_still_background(canvas, view, h)
+    behind = draw_aura(canvas, view)
+    draw_waves(canvas, view, h / 2 * 0.92, behind)
+    draw_core(canvas, view, behind)
+    draw_orbits(canvas, view, behind)
+    draw_sparks(canvas, view, t, behind)

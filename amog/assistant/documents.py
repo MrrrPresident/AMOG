@@ -41,7 +41,9 @@ class DocumentsMixin:
         self.document = {"name": path.name, "text": text[: config.MAX_DOCUMENT_CHARS], "cut": cut}
         if cut:
             print(
-                f"bot> {path.name} is long: I can only read the first {config.MAX_DOCUMENT_CHARS:,} of {len(text):,} characters."
+                f"bot> {path.name} is long: I can only read the first {config.MAX_DOCUMENT_CHARS:,} of {len(text):,} "
+                f"characters."
             )
         print(f"bot> Opened {path.name}. Web search is off until you close it with /closedoc.")
         self.ask("Summarize the document in a few sentences, in the language it is written in.")
+        return None

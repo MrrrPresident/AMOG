@@ -25,7 +25,8 @@ TOOLS = [
         ("show_image", "Find a picture on the web and show it to the user.", "What to search for"),
         (
             "search_knowledge",
-            "Search the user's knowledge folder: their files and your saved notes, including stock market and chart basics.",
+            "Search the user's knowledge folder: their files and your saved notes, including stock market and chart "
+            "basics.",
             "Keywords to look for",
         ),
         ("get_news", "Get today's headlines from one of the news feeds.", "The feed name, for example tech"),
@@ -36,7 +37,8 @@ TOOLS = [
         ),
         (
             "technical_analysis",
-            "Work out a stock's indicators and signals (RSI, MACD, Bollinger Bands, support, resistance, moving averages) and measure how each signal has actually done on that stock.",
+            "Work out a stock's indicators and signals (RSI, MACD, Bollinger Bands, support, resistance, moving "
+            "averages) and measure how each signal has actually done on that stock.",
             "The ticker symbol, for example AAPL",
         ),
     )
@@ -46,7 +48,9 @@ TOOLS.append(
         "type": "function",
         "function": {
             "name": "run_command",
-            "description": "Show the user one of your own screens when they ask for it in any language: their practice portfolio, graphs, memory, lessons and so on. The result is already shown to them, so just add a sentence.",
+            "description": "Show the user one of your own screens when they ask for it in any language: their "
+            "practice portfolio, graphs, memory, lessons and so on. The result is already shown to them, so just add "
+            "a sentence.",
             "parameters": {
                 "type": "object",
                 "properties": {

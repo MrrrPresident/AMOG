@@ -115,7 +115,10 @@ def crossed_above(a, b):
 
 def signal_days(closes, ind):
     """For each signal, a True on each day it fires."""
-    level = lambda n: np.full(len(closes), float(n))
+
+    def level(n):
+        return np.full(len(closes), float(n))
+
     return {
         "rsi_low": crossed_above(level(30), ind["rsi"]),
         "rsi_high": crossed_above(ind["rsi"], level(70)),
@@ -146,7 +149,8 @@ def spaced(days, gap=SPACING):
 # The track record
 # ----------------------------------------------------------------------------
 def forward_excess(opens, closes, market_open, market_close, horizon):
-    """For each day i, the gain from the next day's open to `horizon` days later, minus the market's over the same days."""
+    """For each day i, the gain from the next day's open to `horizon` days later, minus the market's over the same
+    days."""
     out = np.full(len(closes), np.nan)
     last = len(closes) - horizon - 1
     if last > 0:
@@ -188,7 +192,7 @@ def track_record(events, excess, direction):
     }
 
 
-def price_levels(highs, lows, closes, lookback=252, window=5, tolerance=0.015):
+def price_levels(highs, lows, closes, *, lookback=252, window=5, tolerance=0.015):
     """Support and resistance: prices where turning points have clustered over the past year. Rough by nature."""
     start = max(len(closes) - lookback, window)
     turns = []
@@ -205,8 +209,8 @@ def price_levels(highs, lows, closes, lookback=252, window=5, tolerance=0.015):
             clusters.append([value])
     levels = [(float(np.mean(c)), len(c)) for c in clusters if len(c) >= 2]
     last = closes[-1]
-    below = sorted([l for l in levels if l[0] < last], key=lambda l: last - l[0])[:2]
-    above = sorted([l for l in levels if l[0] >= last], key=lambda l: l[0] - last)[:2]
+    below = sorted([level for level in levels if level[0] < last], key=lambda level: last - level[0])[:2]
+    above = sorted([level for level in levels if level[0] >= last], key=lambda level: level[0] - last)[:2]
     return below, above
 
 
@@ -275,7 +279,8 @@ def report_text(result):
     last, money = closes[-1], lambda v: f"{v:,.2f}"
     measure = "went up" if result["is_market"] else f"beat the market ({MARKET})"
     lines = [
-        f"Technical analysis of {result['name']} ({result['symbol']}), latest close {money(last)} {result['currency']} on {dates[-1]}",
+        f"Technical analysis of {result['name']} ({result['symbol']}), latest close {money(last)} "
+        f"{result['currency']} on {dates[-1]}",
         "",
         "Where it stands now:",
     ]
@@ -283,13 +288,17 @@ def report_text(result):
         value = ind[f"sma{n}"][-1]
         if not np.isnan(value):
             lines.append(
-                f"  {n}-day average: {money(value)} (price is {'above' if last > value else 'below'} it, by {abs(last / value - 1) * 100:.1f}%)"
+                f"  {n}-day average: {money(value)} (price is {'above' if last > value else 'below'} it, by "
+                f"{abs(last / value - 1) * 100:.1f}%)"
             )
     if not np.isnan(ind["rsi"][-1]):
         reading = ind["rsi"][-1]
-        lines.append(
-            f"  RSI (14 days): {reading:.1f} ({'above 70, called overbought' if reading > 70 else 'below 30, called oversold' if reading < 30 else 'between the common 30 and 70 levels'})"
-        )
+        meaning = "between the common 30 and 70 levels"
+        if reading > 70:
+            meaning = "above 70, called overbought"
+        elif reading < 30:
+            meaning = "below 30, called oversold"
+        lines.append(f"  RSI (14 days): {reading:.1f} ({meaning})")
     macd, line = ind["macd"][-1], ind["macd_signal"][-1]
     lines.append(f"  MACD: {macd:.2f}, {'above' if macd > line else 'below'} its signal line at {line:.2f}")
     if not np.isnan(ind["band_low"][-1]):
@@ -309,7 +318,10 @@ def report_text(result):
             + ", ".join(f"about {money(v)} ({n} turning points)" for v, n in above)
         )
     active = [k for k, r in result["records"].items() if r["active"]]
-    verdict_of = lambda k: (result["records"][k]["by_horizon"][MAIN_HORIZON] or {"verdict": "too few"})["verdict"]
+
+    def verdict_of(k):
+        return (result["records"][k]["by_horizon"][MAIN_HORIZON] or {"verdict": "too few"})["verdict"]
+
     # Written here, not left to the model: asked to sum up all 12 lines itself, it misreported them in testing.
     lines += [
         "",
@@ -327,7 +339,8 @@ def report_text(result):
     )
     lines += [
         "",
-        f"Track record on this stock's own history, {MAIN_HORIZON} trading days after each signal, how often it {measure}:",
+        f"Track record on this stock's own history, {MAIN_HORIZON} trading days after each signal, how often it "
+        f"{measure}:",
     ]
     for key, (label, _direction, meaning) in SIGNALS.items():
         main = result["records"][key]["by_horizon"][MAIN_HORIZON]
@@ -340,24 +353,28 @@ def report_text(result):
             if h != MAIN_HORIZON and r and r["n"]
         )
         lines.append(
-            f"  {label} ({meaning}): {main['wins']} of {main['n']} times, {main['share']:.0%}, against {main['usual']:.0%} of all days. "
+            f"  {label} ({meaning}): {main['wins']} of {main['n']} times, {main['share']:.0%}, against "
+            f"{main['usual']:.0%} of all days. "
             f"Median {main['median']:+.1f} points. ({others}.) Verdict: {main['verdict']}."
         )
     lines += [
         "",
-        'How to read this: "possible edge" needs at least 20 cases, a gap too big to expect by chance across 12 signals, and to hold in both the '
-        "earlier and later half of the history. Costs and dividends aren't counted. This stock also survived to be tested, which flatters "
-        "its history. All of this describes the past, and none of it predicts prices. Type /chart "
-        + result["symbol"]
-        + " to explore the chart.",
+        'How to read this: "possible edge" needs at least 20 cases, a gap too big to expect by chance across 12 '
+        "signals, and to hold in both the "
+        "earlier and later half of the history. Costs and dividends aren't counted. This stock also survived to be "
+        "tested, which flatters its history. All of this describes the past, and none of it predicts prices. Type "
+        "/chart " + result["symbol"] + " to explore the chart.",
     ]
     return "\n".join(lines)
 
 
 EXPLAIN = (
-    "Explain this technical analysis to a learner in under 150 words, using only the report. Say where the stock stands, "
-    "which signals are active with their verdicts, and quote the summary line. Don't go through the other signals one by one: "
-    'the full list is already on screen. If a verdict is "no clear edge" or "too few", say that plainly rather than repeating '
+    "Explain this technical analysis to a learner in under 150 words, using only the report. Say where the stock "
+    "stands, which signals are active with their verdicts, and quote the summary line. Don't go through the other "
+    "signals one "
+    "by one: "
+    'the full list is already on screen. If a verdict is "no clear edge" or "too few", say that plainly rather than '
+    "repeating "
     'the signal\'s usual reading as if it worked. "No clear edge" means none was found, not that one is impossible. '
     "Don't predict prices, and don't say to buy or sell.\n\n"
 )

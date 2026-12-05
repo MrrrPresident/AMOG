@@ -51,16 +51,15 @@ class ImpactMixin:
             + "\n\nLink each event to its possible effects on stocks. For each one give:\n"
             "- Event: what happened, with its source and date\n"
             "- How it could reach markets: the mechanism, such as oil prices, interest rates, trade, demand, supply "
-            "or regulation\n"
-            "- Likely helped and likely hurt: which sectors or kinds of company, and in which direction\n"
+            "or regulation\n- Likely helped and likely hurt: which sectors or kinds of company, and in which "
+            "direction\n"
             "- Confidence: low, medium or high, and why. High only if the mechanism is well established in the sources "
             "and the numbers fit; a dramatic headline or one day's move isn't enough\n"
             "- What the numbers show so far: look only at the sectors or assets the mechanism points to, and report "
             "every time span, both the moves that fit and those that go against it. Never use an unrelated sector's "
             "move as evidence. If nothing clearly fits, or the question is general rather than about a current event, "
             "say the numbers can't show a link. Markets move for many reasons at once, so a move doesn't prove this "
-            "event caused it\n"
-            "- What would prove this wrong\n"
+            "event caused it\n- What would prove this wrong\n"
             "These are possibilities, not predictions. Only name a specific company if a source above does.",
             think=True,
             tools=not self.document,
@@ -119,7 +118,7 @@ class ImpactMixin:
                 "price": price,
                 "sp500": sp500,
             }
-            with (storage.DATA_DIR / "predictions.jsonl").open("a", encoding="utf-8") as f:
+            with (storage.paths.data_dir / "predictions.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
             saved += 1
         if saved:
@@ -129,7 +128,7 @@ class ImpactMixin:
 
     def scorecard(self):
         """Compare logged predictions that have come due with what the markets actually did."""
-        path = storage.DATA_DIR / "predictions.jsonl"
+        path = storage.paths.data_dir / "predictions.jsonl"
         records = []
         if path.exists():
             for line in path.read_text(encoding="utf-8").splitlines():

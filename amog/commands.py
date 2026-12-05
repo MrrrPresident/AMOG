@@ -1,7 +1,8 @@
 """Commands in every language, with or without the /.
 
 To add a language: add it to LANGUAGES, then its words to each command. tests/test_commands.py fails if one is missing.
-Other languages still work for the read-only commands, through the run_command tool, because the model understands them."""
+Other languages still work for the read-only commands, through the run_command tool, because the model understands
+them."""
 
 import re
 import unicodedata
@@ -88,7 +89,8 @@ LESSON_WORDS = {
 
 
 def model_command(name):
-    """The read-only command the model means, or None. It invents names such as practice_portfolio, whatever the tool's list says."""
+    """The read-only command the model means, or None. It invents names such as practice_portfolio, whatever the
+    tool's list says."""
     for part in re.split(r"[\s_-]+", fold(name)):
         found = COMMAND_LOOKUP.get(part) or COMMAND_LOOKUP.get(part.rstrip("s"))
         if found in MODEL_COMMANDS:
@@ -129,37 +131,37 @@ def looks_like_tickers(rest):
     )
 
 
+def fits_lesson(rest, _feeds):
+    words = rest.split()
+    return not words or (len(words) == 2 and fold(words[0]) in LESSON_LOOKUP and words[1].isdigit())
+
+
+SHAPES = {
+    "nothing": lambda rest, _: not rest,
+    "tickers": lambda rest, _: looks_like_tickers(rest),
+    "number": lambda rest, _: rest.isdigit(),
+    "text": lambda rest, _: bool(rest),
+    "feed name": lambda rest, feeds: not rest or rest.lower() in feeds,
+    "number or link": lambda rest, _: rest.isdigit() or re.match(r"https?://\S+$", rest),
+    "file path": lambda rest, _: (
+        re.match(r"""^["']?(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])""", rest)
+        or re.search(r"\.[A-Za-z0-9]{1,5}[\"']?$", rest)
+    ),
+    "absolute path": lambda rest, _: re.match(r"""^["']?(?:[A-Za-z]:[\\/]|[\\/])""", rest),
+    "feed and link": lambda rest, _: re.match(r"\S+\s+https?://\S+$", rest),
+    "lesson decision": fits_lesson,
+}
+
+
 def fits(shape, rest, feeds):
     """Whether what follows a plain word makes it a command rather than a normal sentence."""
-    rest = rest.strip()
-    if shape == "nothing":
-        return not rest
-    if shape == "tickers":
-        return looks_like_tickers(rest)
-    if shape == "number":
-        return rest.isdigit()
-    if shape == "text":
-        return bool(rest)
-    if shape == "feed name":
-        return not rest or rest.lower() in feeds
-    if shape == "number or link":
-        return rest.isdigit() or bool(re.match(r"https?://\S+$", rest))
-    if shape == "file path":
-        return bool(re.match(r"""^["']?(?:[A-Za-z]:[\\/]|[\\/]|~[\\/]|\.{1,2}[\\/])""", rest)) or bool(
-            re.search(r"\.[A-Za-z0-9]{1,5}[\"']?$", rest)
-        )
-    if shape == "absolute path":
-        return bool(re.match(r"""^["']?(?:[A-Za-z]:[\\/]|[\\/])""", rest))
-    if shape == "feed and link":
-        return bool(re.match(r"\S+\s+https?://\S+$", rest))
-    if shape == "lesson decision":
-        words = rest.split()
-        return not words or (len(words) == 2 and fold(words[0]) in LESSON_LOOKUP and words[1].isdigit())
-    return False
+    check = SHAPES.get(shape)
+    return bool(check and check(rest.strip(), feeds))
 
 
 def command_language(text):
-    """The language of a typed command word, or None. A bare /portfolio says nothing, so it keeps the current language."""
+    """The language of a typed command word, or None. A bare /portfolio says nothing, so it keeps the current
+    language."""
     stripped = text.strip()
     tokens = stripped.lstrip("/").split()
     for size in range(min(5, len(tokens)), 0, -1):
@@ -235,7 +237,8 @@ Talk to me normally, or use these commands:
   /reset                 Clear the current conversation (memory is kept)
   /help                  Show this help
 You don't need the /: "portfolio", "chart AAPL" and "news tech" work too, as do the French and Turkish words
-("portefeuille", "graphique AAPL", "haberler tech"). Type tickers in capitals. Or just say what you want, in any language:
+("portefeuille", "graphique AAPL", "haberler tech"). Type tickers in capitals.
+Or just say what you want, in any language:
 I'll work out the command, and I'll check with you before changing anything.
   /quit                  Exit
 

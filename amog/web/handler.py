@@ -26,11 +26,15 @@ MAX_UPLOAD_BYTES = 25_000_000
 MAX_GUEST_MESSAGE = 4000
 LONG_POLL_SECONDS = 25
 OWNER_COOKIE, GUEST_COOKIE = "amog_session", "amog_guest"
-PAGE_RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+PAGE_RULES = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+    "form-action 'none'"
+)
 APP_RULES = (
     PAGE_RULES.replace("img-src data:", "img-src data: 'self'")
     + "; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'"
 )
+PUBLIC_CACHE = "public, max-age=86400"
 GUEST_ENDED = "This guest link has ended or was already used."
 Caller = namedtuple("Caller", "chat owner token")
 SPEECH_LOCK = threading.Lock()
@@ -89,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
             self.rfile.read(min(self.unread, MAX_JSON_BYTES))
             self.unread = 0
 
-    def send(self, status, body=b"", kind="application/json", headers=(), cache="no-store", rules=APP_RULES):
+    def send(self, status, body=b"", kind="application/json", *, headers=(), cache="no-store", rules=APP_RULES):
         self.discard_unread()
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
@@ -130,35 +134,47 @@ class Handler(BaseHTTPRequestHandler):
     # -- GET ------------------------------------------------------------------
     def do_GET(self):
         url = urlsplit(self.path)
-        if url.path == "/manifest.webmanifest":
-            return self.send(
-                200, json.dumps(icons.MANIFEST).encode(), "application/manifest+json", cache="public, max-age=86400"
-            )
-        icon = re.fullmatch(r"/icon-(\d+)\.png", url.path)
-        if icon and int(icon[1]) in icons.ICON_SIZES:
-            return self.send(200, icons.icon_png(int(icon[1])), "image/png", cache="public, max-age=86400")
-        if url.path == "/guest":  # holds nothing: the link's secret stays in the browser until "Start" sends it
-            return self.send_page(pages.GUEST_PAGE)
+        if self.send_public(url):
+            return
         caller = self.caller()
         if url.path == "/api/guest/status":
-            return self.send(200, self.guest_status(caller))
-        if not caller:
-            if url.path == "/":
-                return self.send_page(pages.LOGIN_PAGE)
-            return self.send(401, {"error": "log in first"})
+            self.send(200, self.guest_status(caller))
+        elif caller:
+            self.send_private(url, caller)
+        elif url.path == "/":
+            self.send_page(pages.LOGIN_PAGE)
+        else:
+            self.send(401, {"error": "log in first"})
+
+    def send_public(self, url):
+        """What needs no login: a phone fetches the icon without a cookie, and none of it is private. True if it was
+        sent."""
+        icon = re.fullmatch(r"/icon-(\d+)\.png", url.path)
+        if url.path == "/manifest.webmanifest":
+            self.send(200, json.dumps(icons.MANIFEST).encode(), "application/manifest+json", cache=PUBLIC_CACHE)
+        elif icon and int(icon[1]) in icons.ICON_SIZES:
+            self.send(200, icons.icon_png(int(icon[1])), "image/png", cache=PUBLIC_CACHE)
+        elif url.path == "/guest":  # holds nothing: the link's secret stays in the browser until "Start" sends it
+            self.send_page(pages.GUEST_PAGE)
+        else:
+            return False
+        return True
+
+    def send_private(self, url, caller):
         if url.path == "/":
-            return self.send_page(
+            self.send_page(
                 pages.CHAT_PAGE if caller.owner else pages.CHAT_PAGE.replace("<body>", '<body class="guest">', 1)
             )
-        if url.path == "/api/events":
-            return self.events(url, caller.chat)
-        if url.path.startswith("/page/"):
-            return self.drawn_page(url.path[6:], caller.chat)
-        if url.path == "/api/guests":
-            if not caller.owner:
-                return self.send(403, {"error": "refused"})
-            return self.send(200, {"guests": self.server.guests.listing(), "durations": guests.DURATIONS})
-        return self.send(404, {"error": "not found"})
+        elif url.path == "/api/events":
+            self.events(url, caller.chat)
+        elif url.path.startswith("/page/"):
+            self.drawn_page(url.path[6:], caller.chat)
+        elif url.path != "/api/guests":
+            self.send(404, {"error": "not found"})
+        elif caller.owner:
+            self.send(200, {"guests": self.server.guests.listing(), "durations": guests.DURATIONS})
+        else:
+            self.send(403, {"error": "refused"})
 
     def guest_status(self, caller):
         if not caller or caller.owner:
@@ -188,32 +204,42 @@ class Handler(BaseHTTPRequestHandler):
             self.unread = max(int(self.headers.get("Content-Length", "0")), 0)
         except ValueError:
             self.unread = 0
+        url = urlsplit(self.path)
         # A plain cross-site form can't set this header, so another website can't act as you.
         if self.headers.get("X-Requested-With") != "amog":
-            return self.send(403, {"error": "refused"})
-        url = urlsplit(self.path)
-        if url.path == "/api/login":
-            return self.login()
-        if url.path == "/api/guest/join":
-            return self.join()
-        caller = self.caller()
-        if not caller:
-            return self.send(401, {"error": "log in first"})
-        if url.path == "/api/logout":
-            return self.logout(caller)
-        if url.path == "/api/message":
-            return self.message(caller)
-        if url.path == "/api/speech":
-            return self.speech()
-        if url.path in ("/api/upload", "/api/guests", "/api/guests/cancel"):
-            if not caller.owner:  # a guest can't put files on this PC or hand out links
-                return self.send(403, {"error": "That isn't available in a guest chat."})
-            return {
-                "/api/upload": lambda: self.upload(url, caller.chat),
-                "/api/guests": self.create_guest,
-                "/api/guests/cancel": self.cancel_guest,
-            }[url.path]()
-        return self.send(404, {"error": "not found"})
+            self.send(403, {"error": "refused"})
+        elif url.path == "/api/login":
+            self.login()
+        elif url.path == "/api/guest/join":
+            self.join()
+        else:
+            caller = self.caller()
+            if caller:
+                self.post_as(url, caller)
+            else:
+                self.send(401, {"error": "log in first"})
+
+    def post_as(self, url, caller):
+        """What a logged-in owner or a guest asks for. The owner's part stays closed to a guest, whatever their page
+        shows."""
+        shared = {
+            "/api/logout": lambda: self.logout(caller),
+            "/api/message": lambda: self.message(caller),
+            "/api/speech": self.speech,
+        }
+        owner_only = {
+            "/api/upload": lambda: self.upload(url, caller.chat),
+            "/api/guests": self.create_guest,
+            "/api/guests/cancel": self.cancel_guest,
+        }
+        if url.path in shared:
+            shared[url.path]()
+        elif url.path not in owner_only:
+            self.send(404, {"error": "not found"})
+        elif caller.owner:
+            owner_only[url.path]()
+        else:
+            self.send(403, {"error": "That isn't available in a guest chat."})
 
     def login(self):
         body = self.json_body()
@@ -238,7 +264,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(
                 409,
                 {
-                    "error": "You're logged in as the owner here. Send this link to your guest, or open it in another browser."
+                    "error": "You're logged in as the owner here. Send this link to your guest, or open it in another "
+                    "browser."
                 },
             )
         body = self.json_body()

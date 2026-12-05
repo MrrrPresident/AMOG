@@ -15,7 +15,7 @@ class MemoryMixin:
             print("bot> I already know that.")
             return
         self.facts.append(fact)
-        storage.save_json(storage.MEMORY_FILE, self.facts)
+        storage.save_json(storage.paths.memory_file, self.facts)
         print(f"bot> Got it, I'll remember that. ({len(self.facts)} things learned)")
 
     def show_memory(self):
@@ -32,7 +32,7 @@ class MemoryMixin:
         except (ValueError, IndexError):
             print("bot> Use /forget <number> with a number from /memory.")
             return
-        storage.save_json(storage.MEMORY_FILE, self.facts)
+        storage.save_json(storage.paths.memory_file, self.facts)
         print(f"bot> Forgot: {removed}")
 
     def autolearn(self, text):
@@ -52,5 +52,5 @@ class MemoryMixin:
             known = [f.lower() for f in self.facts]
             if fact and fact.upper() != "NONE" and len(fact) < 200 and fact.lower() not in known:
                 self.facts.append(fact)
-                storage.save_json(storage.MEMORY_FILE, self.facts)
+                storage.save_json(storage.paths.memory_file, self.facts)
                 print(f"  (learned: {fact})")

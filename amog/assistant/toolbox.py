@@ -24,64 +24,74 @@ class ToolboxMixin:
         if not self.profile.allows_tool(name):
             return f"There is no tool called {name}."
         if name == "run_command":
-            command = commands.model_command(str(args.get("command", "")))
-            if not command:  # the model doesn't get to change or delete anything
-                return f"You can only run: {', '.join(commands.MODEL_COMMANDS)}."
-            # Only a chart takes an argument: "lessons approve 3" must never come from the model.
-            argument = (
-                re.sub(r"[^A-Za-z0-9.,=^ -]", "", str(args.get("argument", "") or "")) if command == "chart" else ""
-            )
-            shown = io.StringIO()
-            with contextlib.redirect_stdout(shown):
-                self.handle(f"/{command} {argument}".strip())
-            print(shown.getvalue().rstrip())
-            return shown.getvalue()[:6000]
+            return self.tool_run_command(args)
         if name == "save_note":
-            title, content = str(args.get("title", "")).strip(), str(args.get("content", "")).strip()
-            if not title or not content:
-                return "The note needs a title and content."
-            sources = "\n\n".join(self.evidence)
-            # A note outlives this chat, so what the check can't confirm is marked in the note itself.
-            doubtful = (
-                verification.unsupported_numbers(content, sources) + verification.unsupported_links(content, sources)
-                if sources
-                else []
-            )
-            if doubtful:
-                content += "\n\nNot found in the sources when saved, so check these: " + ", ".join(doubtful)
-            saved = knowledge.save_note(title, content)
-            print(f"bot> Saved a note: {saved}")
-            self.warn_about_storage()
-            return f"Saved as {saved}."
+            return self.tool_save_note(args)
         query = str(args.get("query", "")).strip()
         if not query:
             return "The tool call had no query."
-        if name == "web_search":
-            return (
-                self.web_results(query) or "The web search found nothing. Try once more with a shorter, simpler query."
+        tool = {
+            "web_search": self.tool_web_search,
+            "show_image": self.find_image,
+            "search_knowledge": self.tool_search_knowledge,
+            "get_news": self.tool_get_news,
+            "get_stock": self.stock,
+            "technical_analysis": self.tool_technical_analysis,
+        }.get(name)
+        return tool(query) if tool else f"There is no tool called {name}."
+
+    def tool_run_command(self, args):
+        command = commands.model_command(str(args.get("command", "")))
+        if not command:  # the model doesn't get to change or delete anything
+            return f"You can only run: {', '.join(commands.MODEL_COMMANDS)}."
+        # Only a chart takes an argument: "lessons approve 3" must never come from the model.
+        argument = re.sub(r"[^A-Za-z0-9.,=^ -]", "", str(args.get("argument", "") or "")) if command == "chart" else ""
+        shown = io.StringIO()
+        with contextlib.redirect_stdout(shown):
+            self.handle(f"/{command} {argument}".strip())
+        print(shown.getvalue().rstrip())
+        return shown.getvalue()[:6000]
+
+    def tool_save_note(self, args):
+        title, content = str(args.get("title", "")).strip(), str(args.get("content", "")).strip()
+        if not title or not content:
+            return "The note needs a title and content."
+        sources = "\n\n".join(self.evidence)
+        # A note outlives this chat, so what the check can't confirm is marked in the note itself.
+        doubtful = []
+        if sources:
+            doubtful = verification.unsupported_numbers(content, sources) + verification.unsupported_links(
+                content, sources
             )
-        if name == "show_image":
-            return self.find_image(query)
-        if name == "search_knowledge":
-            print(f"bot> Looking in my knowledge for: {query}")
-            hits = knowledge.search_knowledge(query)
-            if not hits:
-                return "Nothing in the knowledge folder matches. Try other keywords or web_search."
-            self.sources.update({file: "your file" for file, _ in hits})
-            return "Excerpts from the knowledge folder:\n\n" + "\n\n".join(f"[{file}]\n{text}" for file, text in hits)
-        if name == "get_news":
-            if query.lower() not in self.feeds:
-                return f"There is no '{query}' feed, only: {', '.join(self.feeds)}. Use web_search for other topics."
-            items = self.headlines(query.lower())
-            return research.format_headlines(items) if items else "The news feed could not be read."
-        if name == "get_stock":
-            return self.stock(query)
-        if name == "technical_analysis":
-            print(f"bot> Measuring signals for: {query}")
-            text = technical.analysis_text(query)[0]
-            print(text)
-            return text
-        return f"There is no tool called {name}."
+        if doubtful:
+            content += "\n\nNot found in the sources when saved, so check these: " + ", ".join(doubtful)
+        saved = knowledge.save_note(title, content)
+        print(f"bot> Saved a note: {saved}")
+        self.warn_about_storage()
+        return f"Saved as {saved}."
+
+    def tool_web_search(self, query):
+        return self.web_results(query) or "The web search found nothing. Try once more with a shorter, simpler query."
+
+    def tool_search_knowledge(self, query):
+        print(f"bot> Looking in my knowledge for: {query}")
+        hits = knowledge.search_knowledge(query)
+        if not hits:
+            return "Nothing in the knowledge folder matches. Try other keywords or web_search."
+        self.sources.update({file: "your file" for file, _ in hits})
+        return "Excerpts from the knowledge folder:\n\n" + "\n\n".join(f"[{file}]\n{text}" for file, text in hits)
+
+    def tool_get_news(self, query):
+        if query.lower() not in self.feeds:
+            return f"There is no '{query}' feed, only: {', '.join(self.feeds)}. Use web_search for other topics."
+        items = self.headlines(query.lower())
+        return research.format_headlines(items) if items else "The news feed could not be read."
+
+    def tool_technical_analysis(self, query):
+        print(f"bot> Measuring signals for: {query}")
+        text = technical.analysis_text(query)[0]
+        print(text)
+        return text
 
     def web_results(self, query):
         """Search the web, list the results, and return them (with the top pages' text) for the model, or None."""
@@ -90,8 +100,7 @@ class ToolboxMixin:
         except ImportError:
             print("bot> Web search needs one more package. Run:  python -m pip install ddgs")
             return None
-        finance = self.finance_topic or bool(patterns.FINANCE.search(query))
-        if finance:
+        if self.finance_topic or patterns.FINANCE.search(query):
             print(f"bot> Searching reputable finance sources for: {query}")
             hits = research.finance_hits(query)
             if not hits:
@@ -101,15 +110,8 @@ class ToolboxMixin:
                     f"No reputable finance source had results for '{query}'. Tell the user; don't answer from memory."
                 )
         else:
-            print(f"bot> Searching the web for: {query}")
-            for _attempt in range(2):  # ddgs picks search engines at random, and one is sometimes down: try twice
-                try:
-                    hits = DDGS(timeout=10).text(query, max_results=6)
-                    break
-                except Exception as e:  # the library raises its own error types (rate limits, no results)
-                    error = e
-            else:
-                print(f"bot> Search failed: {error}")
+            hits = self.plain_search(query, DDGS)
+            if hits is None:
                 return None
         items = [
             {
@@ -122,23 +124,40 @@ class ToolboxMixin:
         if not items:
             print("bot> No results.")
             return None
+        self.list_results(items)
+        pages = self.read_top_pages(items)
+        return f"Web search results for '{query}':\n{research.format_headlines(items)}\n\n" + "\n\n".join(pages)
+
+    @staticmethod
+    def plain_search(query, search_engine):
+        """The search engine's results, or None after saying it failed."""
+        print(f"bot> Searching the web for: {query}")
+        for _attempt in range(2):  # ddgs picks search engines at random, and one is sometimes down: try twice
+            try:
+                return search_engine(timeout=10).text(query, max_results=6)
+            except Exception as e:  # the library raises its own error types (rate limits, no results)
+                error = e
+        print(f"bot> Search failed: {error}")
+        return None
+
+    def list_results(self, items):
         self.last_headlines = items  # so /read <number> works on search results too
         print()
         for i, item in enumerate(items, 1):
             print(f"  {i}. {item['title']}\n     {item['link']}")
         print("\n(Use /read <number> to read a result in full.)\n")
         for item in items:
-            site = research.site_name(item["link"])
-            kind = (
-                "official"
-                if research.on_site(item["link"], research.OFFICIAL_FINANCE_SITES)
-                else "established"
-                if research.on_site(item["link"], research.ESTABLISHED_FINANCE_SITES)
-                else "web"
-            )
-            self.sources.setdefault(site, f"{kind}, summary only")
+            kind = "web"
+            if research.on_site(item["link"], research.OFFICIAL_FINANCE_SITES):
+                kind = "official"
+            elif research.on_site(item["link"], research.ESTABLISHED_FINANCE_SITES):
+                kind = "established"
+            self.sources.setdefault(research.site_name(item["link"]), f"{kind}, summary only")
+
+    def read_top_pages(self, items):
+        """Two pages, so answers don't rest on snippets alone. It tries four, because some sites refuse bots."""
         pages = []
-        for item in items[:4]:  # read two pages so answers don't rest on snippets alone; some sites refuse bots
+        for item in items[:4]:
             try:
                 text = self.page_text(item["link"], max_chars=3000)
             except requests.RequestException:
@@ -149,7 +168,7 @@ class ToolboxMixin:
                 self.sources[site] = self.sources[site].replace("summary only", "page read")
             if len(pages) == 2:
                 break
-        return f"Web search results for '{query}':\n{research.format_headlines(items)}\n\n" + "\n\n".join(pages)
+        return pages
 
     def find_image(self, query):
         """Find a picture on the web and pass it to on_image. Returns what the model should be told."""

@@ -30,10 +30,10 @@ SECRET_FACT, SECRET_FILE, SECRET_TEXT = (
     "private-diary.md",
     "The hidden treasure is under the OAK-5512 tree",
 )
-storage.save_json(storage.MEMORY_FILE, [SECRET_FACT])
-storage.save_json(storage.FEEDS_FILE, {"secretfeed": "https://example.com/owner-only.xml"})
-(storage.KNOWLEDGE_DIR / "notes").mkdir(parents=True)
-(storage.KNOWLEDGE_DIR / SECRET_FILE).write_text(f"treasure {SECRET_TEXT}", encoding="utf-8")
+storage.save_json(storage.paths.memory_file, [SECRET_FACT])
+storage.save_json(storage.paths.feeds_file, {"secretfeed": "https://example.com/owner-only.xml"})
+(storage.paths.knowledge_dir / "notes").mkdir(parents=True)
+(storage.paths.knowledge_dir / SECRET_FILE).write_text(f"treasure {SECRET_TEXT}", encoding="utf-8")
 auth.AUTH_FILE = TEST_DATA / "auth.json"
 handler.LONG_POLL_SECONDS = 1
 PASSWORD = "a-test-password-only"
@@ -149,9 +149,9 @@ for message in (
     "feeds",
     "/addfeed x https://a.example/b",
     "add feed x https://a.example/b",
-    f'/doc "{storage.KNOWLEDGE_DIR / SECRET_FILE}"',
-    f'open "{storage.KNOWLEDGE_DIR / SECRET_FILE}"',
-    f"ouvre {storage.KNOWLEDGE_DIR / SECRET_FILE}",
+    f'/doc "{storage.paths.knowledge_dir / SECRET_FILE}"',
+    f'open "{storage.paths.knowledge_dir / SECRET_FILE}"',
+    f"ouvre {storage.paths.knowledge_dir / SECRET_FILE}",
     "/knowledge",
     "knowledge",
     "connaissances",

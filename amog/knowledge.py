@@ -38,7 +38,8 @@ def read_document(path):
 def knowledge_chunks(text, size=1200):
     """Split text into pieces of about `size` characters, at paragraph breaks where possible."""
     chunks, current = [], ""
-    for para in re.split(r"\n\s*\n", text):
+    for block in re.split(r"\n\s*\n", text):
+        para = block
         if len(current) + len(para) > size:
             chunks.append(current)
             current = ""
@@ -103,7 +104,9 @@ def meaning_matches(db, query, limit):
 def sync_knowledge(db):
     """Bring the search index up to date with the knowledge folder; only new or changed files are read."""
     files = {
-        p.relative_to(storage.KNOWLEDGE_DIR).as_posix(): p for p in storage.KNOWLEDGE_DIR.rglob("*") if p.is_file()
+        p.relative_to(storage.paths.knowledge_dir).as_posix(): p
+        for p in storage.paths.knowledge_dir.rglob("*")
+        if p.is_file()
     }
     known = dict(db.execute("SELECT path, stamp FROM files"))
     for name in known.keys() - files.keys():
@@ -134,8 +137,8 @@ def sync_knowledge(db):
 
 
 def open_knowledge():
-    storage.KNOWLEDGE_DIR.mkdir(exist_ok=True)
-    db = sqlite3.connect(storage.KNOWLEDGE_INDEX)
+    storage.paths.knowledge_dir.mkdir(exist_ok=True)
+    db = sqlite3.connect(storage.paths.knowledge_index)
     old = db.execute("SELECT sql FROM sqlite_master WHERE name = 'chunks'").fetchone()
     if old and "UNINDEXED" in old[0]:  # an index from before file names were searchable: rebuild it from the folder
         db.executescript("DROP TABLE chunks; DROP TABLE files;")
@@ -143,7 +146,8 @@ def open_knowledge():
     db.execute("CREATE TABLE IF NOT EXISTS vectors (chunk INTEGER PRIMARY KEY, vec BLOB)")
     # The path is searched too, so "my budget" finds budget.csv.
     db.execute(
-        "CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(path, text, tokenize='porter unicode61 remove_diacritics 2')"
+        "CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(path, text, tokenize='porter unicode61 "
+        "remove_diacritics 2')"
     )
     return db
 
@@ -180,7 +184,9 @@ def search_knowledge(query, limit=5, meaning_only=False):
         finally:
             db.close()
     except sqlite3.Error as e:  # a damaged index mustn't break the chat; deleting the file rebuilds it
-        print(f"bot> My knowledge index has a problem ({e}). Delete {storage.KNOWLEDGE_INDEX.name} to rebuild it.")
+        print(
+            f"bot> My knowledge index has a problem ({e}). Delete {storage.paths.knowledge_index.name} to rebuild it."
+        )
         return []
 
 
@@ -199,7 +205,9 @@ def relevant_knowledge(text):
 def knowledge_files(limit=40):
     """A short description of what's in the folder, so the model knows when it's worth looking there."""
     names = sorted(
-        p.relative_to(storage.KNOWLEDGE_DIR).as_posix() for p in storage.KNOWLEDGE_DIR.rglob("*") if p.is_file()
+        p.relative_to(storage.paths.knowledge_dir).as_posix()
+        for p in storage.paths.knowledge_dir.rglob("*")
+        if p.is_file()
     )
     more = f" and {len(names) - limit} more" if len(names) > limit else ""
     return ", ".join(names[:limit]) + more
@@ -209,7 +217,7 @@ def save_note(title, content):
     """Add to a note in knowledge/notes, never overwriting what is there. Returns the note's file name."""
     # The prefix also keeps Windows' reserved names (con, nul...) out, and the slug keeps paths out of the folder.
     slug = re.sub(r"[^\w-]+", "-", title.lower()).strip("-")[:60] or "untitled"
-    notes = storage.KNOWLEDGE_DIR / "notes"
+    notes = storage.paths.knowledge_dir / "notes"
     notes.mkdir(parents=True, exist_ok=True)
     path = notes / f"note-{slug}.md"
     with path.open("a", encoding="utf-8") as f:

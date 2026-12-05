@@ -45,12 +45,12 @@ def fetch_rows(symbol, intraday=None):
     offset = details.get("gmtoffset", 0)
     shape = "%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d"
     rows = []
-    for stamp, o, h, l, c, v in zip(
+    for stamp, o, h, low, c, v in zip(
         result.get("timestamp", []), row["open"], row["high"], row["low"], row["close"], row["volume"], strict=False
     ):
-        if None not in (o, h, l, c):
+        if None not in (o, h, low, c):
             when = datetime.fromtimestamp(stamp + offset, UTC).strftime(shape)
-            rows.append([when, round(o, 4), round(h, 4), round(l, 4), round(c, 4), v or 0])
+            rows.append([when, round(o, 4), round(h, 4), round(low, 4), round(c, 4), v or 0])
     # Yahoo's daily list can leave out the newest session some of the time, while its summary has that session's price.
     newest, stamp = details.get("regularMarketPrice"), details.get("regularMarketTime")
     if not intraday and rows and newest and stamp:
@@ -71,7 +71,8 @@ def fetch_rows(symbol, intraday=None):
 
 
 def fetch_symbol(symbol):
-    """All of a symbol's prices. Raises ValueError if there's no daily data; missing intraday data just disables 1D and 5D."""
+    """All of a symbol's prices. Raises ValueError if there's no daily data; missing intraday data just disables 1D
+    and 5D."""
     symbol = symbol.strip().upper()
     if not config.TICKER.fullmatch(symbol):
         raise ValueError(f"'{symbol}' is not a ticker symbol")

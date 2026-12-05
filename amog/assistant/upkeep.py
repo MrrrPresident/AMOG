@@ -11,14 +11,17 @@ class UpkeepMixin:
         """A lesson only matters once you've seen it, so say so when one is waiting."""
         try:
             waiting = sum(
-                l["status"] == "pending"
-                for l in json.loads((storage.DATA_DIR / "simulation" / "lessons.json").read_text(encoding="utf-8"))
+                lesson["status"] == "pending"
+                for lesson in json.loads(
+                    (storage.paths.data_dir / "simulation" / "lessons.json").read_text(encoding="utf-8")
+                )
             )
         except (OSError, ValueError, KeyError, TypeError):
             return
         if waiting:
             print(
-                f"bot> {waiting} lesson(s) from my practice portfolios are waiting for your approval. Type /lessons to see them."
+                f"bot> {waiting} lesson(s) from my practice portfolios are waiting for your approval. Type /lessons "
+                f"to see them."
             )
 
     def warn_about_storage(self):
@@ -26,20 +29,22 @@ class UpkeepMixin:
         if self.storage_warned:
             return
         size = storage.data_size()
-        free = shutil.disk_usage(storage.DATA_DIR).free
+        free = shutil.disk_usage(storage.paths.data_dir).free
         if size > storage.STORAGE_WARN_BYTES or free < storage.LOW_DISK_BYTES:
             self.storage_warned = True
             print(
-                f"bot> My data has reached {storage.human_size(size)} and its drive has {storage.human_size(free)} free. "
+                f"bot> My data has reached {storage.human_size(size)} and its drive has {storage.human_size(free)} "
+                f"free. "
                 "To give it a new place, use /moveto <folder>, for example /moveto O:\\AMOG-data"
             )
 
     def show_storage(self):
-        print(f"bot> My data is in: {storage.DATA_DIR}")
+        print(f"bot> My data is in: {storage.paths.data_dir}")
         for item in storage.DATA_ITEMS:
-            print(f"  {item}: {storage.human_size(storage.item_size(storage.DATA_DIR / item))}")
+            print(f"  {item}: {storage.human_size(storage.item_size(storage.paths.data_dir / item))}")
         print(
-            f"  Total: {storage.human_size(storage.data_size())}, with {storage.human_size(shutil.disk_usage(storage.DATA_DIR).free)} free on that drive"
+            f"  Total: {storage.human_size(storage.data_size())}, with "
+            f"{storage.human_size(shutil.disk_usage(storage.paths.data_dir).free)} free on that drive"
         )
         print("  Use /moveto <folder> to give it a new place.")
 
@@ -54,7 +59,7 @@ class UpkeepMixin:
         except (ValueError, OSError) as e:
             print(f"bot> I didn't move anything, and your data is safe where it was: {e}")
             return
-        print(f"bot> Done. My data is now in {storage.DATA_DIR}, and I'll use it from now on.")
+        print(f"bot> Done. My data is now in {storage.paths.data_dir}, and I'll use it from now on.")
         if left_behind:
             print(f"bot> I couldn't delete the old copy of: {', '.join(left_behind)}. You can delete it yourself.")
 
@@ -64,4 +69,4 @@ class UpkeepMixin:
             count = knowledge.sync_knowledge(db)
         finally:
             db.close()
-        print(f"bot> {count} file(s) in my knowledge folder: {storage.KNOWLEDGE_DIR}")
+        print(f"bot> {count} file(s) in my knowledge folder: {storage.paths.knowledge_dir}")

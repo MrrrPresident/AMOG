@@ -152,7 +152,8 @@ def official_figures(question):
             found.append(
                 (
                     "federalreserve.gov",
-                    f"The Federal Reserve's most recent rate statement, dated {latest['date']:%B %d, %Y}. Source: {latest['url']}\n{latest['text']}",
+                    f"The Federal Reserve's most recent rate statement, dated {latest['date']:%B %d, %Y}. Source: "
+                    f"{latest['url']}\n{latest['text']}",
                 )
             )
     except (requests.RequestException, ValueError):
@@ -165,7 +166,8 @@ def official_figures(question):
             found.append(
                 (
                     "bankofcanada.ca",
-                    f"The Bank of Canada's target for the overnight rate, its policy rate, is {data['V39079']['v']}% as of {data['d']}. Source: https://www.bankofcanada.ca/rates/",
+                    f"The Bank of Canada's target for the overnight rate, its policy rate, is {data['V39079']['v']}% "
+                    f"as of {data['d']}. Source: https://www.bankofcanada.ca/rates/",
                 )
             )
     except (requests.RequestException, ValueError, KeyError, IndexError):
@@ -184,7 +186,9 @@ def official_figures(question):
             found.append(
                 (
                     "bls.gov",
-                    f"US consumer prices (CPI-U, not seasonally adjusted) rose {change:.1f}% in the 12 months to {newest['periodName']} {newest['year']}, the latest month published by the Bureau of Labor Statistics. Source: https://www.bls.gov/cpi/",
+                    f"US consumer prices (CPI-U, not seasonally adjusted) rose {change:.1f}% in the 12 months to "
+                    f"{newest['periodName']} {newest['year']}, the latest month published by the Bureau of Labor "
+                    f"Statistics. Source: https://www.bls.gov/cpi/",
                 )
             )
     except (requests.RequestException, ValueError, KeyError, IndexError, StopIteration):

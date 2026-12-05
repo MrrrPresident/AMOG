@@ -1,4 +1,5 @@
-"""Who the assistant is talking to, and so what it may do. A guest gets only what is listed here: anything new is off by default."""
+"""Who the assistant is talking to, and so what it may do. A guest gets only what is listed here: anything new is off
+by default."""
 
 from dataclasses import dataclass
 

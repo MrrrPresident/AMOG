@@ -50,14 +50,14 @@ GUEST_REFUSAL = "That isn't available in a guest chat, and nothing here is saved
 class Bot(ConversationMixin, ToolboxMixin, MemoryMixin, NewsMixin, ImpactMixin, UpkeepMixin, DocumentsMixin):
     def __init__(self, profile=OWNER):
         self.profile = profile
-        self.facts = storage.load_json(storage.MEMORY_FILE, []) if profile.personal else []
+        self.facts = storage.load_json(storage.paths.memory_file, []) if profile.personal else []
         self.feeds = (
-            storage.load_json(storage.FEEDS_FILE, research.DEFAULT_FEEDS)
+            storage.load_json(storage.paths.feeds_file, research.DEFAULT_FEEDS)
             if profile.personal
             else dict(research.DEFAULT_FEEDS)
         )
-        if profile.personal and not storage.FEEDS_FILE.exists():
-            storage.save_json(storage.FEEDS_FILE, self.feeds)
+        if profile.personal and not storage.paths.feeds_file.exists():
+            storage.save_json(storage.paths.feeds_file, self.feeds)
         self.actions = self.command_table()
         self.history = []
         self.last_headlines = []
@@ -68,7 +68,8 @@ class Bot(ConversationMixin, ToolboxMixin, MemoryMixin, NewsMixin, ImpactMixin, 
         self.excerpts = ""  # knowledge matching the current message
         self.finance_topic = False  # the current message is about finance, so its searches use the listed sites
         self.finance_gap = False  # a finance search found nothing, so the model may be answering from memory
-        self.evidence = []  # everything this answer may rest on; once there is any, the answer is checked before it's shown
+        # Everything this answer may rest on; once there is any, the answer is checked before it's shown
+        self.evidence = []
         self.official = []  # the publisher's own latest figures for this question; these outrank any search result
         self.sources = {}  # for the "Sources" line: {site: what was done with it}
         self.hold_reply = False
@@ -138,30 +139,45 @@ class Bot(ConversationMixin, ToolboxMixin, MemoryMixin, NewsMixin, ImpactMixin, 
         if typed_in:
             self.language = typed_in
         if self.pending:
-            pending, self.pending = self.pending, None
-            answer = change_requests.reply_to_question(text, pending["question"])
-            if answer == "yes":
-                return self.handle(pending["line"])
-            if answer == "no":
-                self.say("OK, I didn't change anything.")
-                return True
-            # Neither: they've moved on. Nothing is changed, and what they said is treated as a new message.
+            settled = self.settle_pending(text)
+            if settled is not None:
+                return settled
         text = commands.command_from(text, self.feeds)
         self.alive = True
         if self.profile.personal and self.understand_change(text):
             return self.alive
-        command = re.match(r"/(\S+)\s*(.*)", text, re.S)
-        if command:
-            name, argument = command[1].lower(), command[2]
-            if name in self.actions and not (name in NO_ARGUMENT and argument):
-                if not self.profile.allows_command(name):
-                    self.say(GUEST_REFUSAL)
-                    return True
-                if name in ("quit", "exit"):
-                    return False
-                self.actions[name](argument)
-                return True
+        ran = self.run_typed_command(text)
+        if ran is not None:
+            return ran
         self.chat(text)
+        return True
+
+    def settle_pending(self, text):
+        """The reply to a question asked before a change. None if they've moved on: nothing changes, and it's a new
+        message."""
+        pending, self.pending = self.pending, None
+        answer = change_requests.reply_to_question(text, pending["question"])
+        if answer == "yes":
+            return self.handle(pending["line"])
+        if answer == "no":
+            self.say("OK, I didn't change anything.")
+            return True
+        return None
+
+    def run_typed_command(self, text):
+        """Run text if it is a command: False if that closes the program, True if not. None if it isn't a command."""
+        command = re.match(r"/(\S+)\s*(.*)", text, re.S)
+        if not command:
+            return None
+        name, argument = command[1].lower(), command[2]
+        if name not in self.actions or (name in NO_ARGUMENT and argument):
+            return None
+        if not self.profile.allows_command(name):
+            self.say(GUEST_REFUSAL)
+            return True
+        if name in ("quit", "exit"):
+            return False
+        self.actions[name](argument)
         return True
 
     def command_table(self):
