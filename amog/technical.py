@@ -6,13 +6,13 @@ Code works out the indicators and signals, then measures how each signal has act
 fires at a close and is measured from the next day's open, against the market and against the stock's usual days.
 These are measurements of the past: they don't predict prices.
 """
+
 import sys
 
 import numpy as np
 import requests
 
-import bot
-import stock_chart
+from amog import config, stock_chart
 
 MARKET = "SPY"
 HORIZONS = (5, 21, 63)  # trading days after a signal
@@ -33,7 +33,11 @@ SIGNALS = {
     "above_200": ("Price crossed above its 200-day average", 1, "trend improving"),
     "below_200": ("Price crossed below its 200-day average", -1, "trend weakening"),
     "band_low": ("Price closed below the lower Bollinger Band", 1, "stretched low, often read as a possible rebound"),
-    "band_high": ("Price closed above the upper Bollinger Band", -1, "stretched high, often read as a possible pullback"),
+    "band_high": (
+        "Price closed above the upper Bollinger Band",
+        -1,
+        "stretched high, often read as a possible pullback",
+    ),
     "high_52": ("Price set a new 52-week closing high", 1, "a breakout"),
     "low_52": ("Price set a new 52-week closing low", -1, "a breakdown"),
 }
@@ -46,7 +50,7 @@ def sma(values, n):
     out = np.full(len(values), np.nan)
     if len(values) >= n:
         totals = np.cumsum(np.insert(values, 0, 0.0))
-        out[n - 1:] = (totals[n:] - totals[:-n]) / n
+        out[n - 1 :] = (totals[n:] - totals[:-n]) / n
     return out
 
 
@@ -60,7 +64,7 @@ def ema(values, n):
 
 
 def rsi_series(closes, n=14):
-    """Wilder's RSI, the same as bot.rsi() but for every day."""
+    """Wilder's RSI, the same as market.rsi() but for every day."""
     out = np.full(len(closes), np.nan)
     if len(closes) <= n:
         return out
@@ -88,9 +92,16 @@ def indicators(closes):
     for i in range(252, len(closes)):
         prior_high[i], prior_low[i] = closes[i - 252 : i].max(), closes[i - 252 : i].min()
     return {
-        "sma20": sma(closes, 20), "sma50": sma(closes, 50), "sma200": sma(closes, 200), "rsi": rsi_series(closes),
-        "macd": macd, "macd_signal": ema(macd, 9), "band_low": middle - 2 * spread, "band_high": middle + 2 * spread,
-        "prior_high": prior_high, "prior_low": prior_low,
+        "sma20": sma(closes, 20),
+        "sma50": sma(closes, 50),
+        "sma200": sma(closes, 200),
+        "rsi": rsi_series(closes),
+        "macd": macd,
+        "macd_signal": ema(macd, 9),
+        "band_low": middle - 2 * spread,
+        "band_high": middle + 2 * spread,
+        "prior_high": prior_high,
+        "prior_low": prior_low,
     }
 
 
@@ -106,12 +117,18 @@ def signal_days(closes, ind):
     """For each signal, a True on each day it fires."""
     level = lambda n: np.full(len(closes), float(n))
     return {
-        "rsi_low": crossed_above(level(30), ind["rsi"]), "rsi_high": crossed_above(ind["rsi"], level(70)),
-        "macd_up": crossed_above(ind["macd"], ind["macd_signal"]), "macd_down": crossed_above(ind["macd_signal"], ind["macd"]),
-        "golden": crossed_above(ind["sma50"], ind["sma200"]), "death": crossed_above(ind["sma200"], ind["sma50"]),
-        "above_200": crossed_above(closes, ind["sma200"]), "below_200": crossed_above(ind["sma200"], closes),
-        "band_low": crossed_above(ind["band_low"], closes), "band_high": crossed_above(closes, ind["band_high"]),
-        "high_52": crossed_above(closes, ind["prior_high"]), "low_52": crossed_above(ind["prior_low"], closes),
+        "rsi_low": crossed_above(level(30), ind["rsi"]),
+        "rsi_high": crossed_above(ind["rsi"], level(70)),
+        "macd_up": crossed_above(ind["macd"], ind["macd_signal"]),
+        "macd_down": crossed_above(ind["macd_signal"], ind["macd"]),
+        "golden": crossed_above(ind["sma50"], ind["sma200"]),
+        "death": crossed_above(ind["sma200"], ind["sma50"]),
+        "above_200": crossed_above(closes, ind["sma200"]),
+        "below_200": crossed_above(ind["sma200"], closes),
+        "band_low": crossed_above(ind["band_low"], closes),
+        "band_high": crossed_above(closes, ind["band_high"]),
+        "high_52": crossed_above(closes, ind["prior_high"]),
+        "low_52": crossed_above(ind["prior_low"], closes),
     }
 
 
@@ -135,7 +152,7 @@ def forward_excess(opens, closes, market_open, market_close, horizon):
     if last > 0:
         own = closes[1 + horizon : len(closes)] / opens[1 : last + 1] - 1
         market = market_close[1 + horizon : len(closes)] / market_open[1 : last + 1] - 1
-        out[: last] = own - market
+        out[:last] = own - market
     return out
 
 
@@ -160,7 +177,15 @@ def track_record(events, excess, direction):
         late = np.mean([excess[i] > 0 for i in hits[half:]])
         if (early - usual) * z > 0 and (late - usual) * z > 0:
             verdict = "possible edge" if np.sign(z) == direction else "opposite of its usual reading"
-    return {"n": n, "wins": int(wins), "share": share, "usual": usual, "median": float(np.median(excess[hits]) * 100), "z": float(z), "verdict": verdict}
+    return {
+        "n": n,
+        "wins": int(wins),
+        "share": share,
+        "usual": usual,
+        "median": float(np.median(excess[hits]) * 100),
+        "z": float(z),
+        "verdict": verdict,
+    }
 
 
 def price_levels(highs, lows, closes, lookback=252, window=5, tolerance=0.015):
@@ -190,12 +215,15 @@ def price_levels(highs, lows, closes, lookback=252, window=5, tolerance=0.015):
 # ----------------------------------------------------------------------------
 def load(symbol):
     symbol = symbol.strip().upper()
-    if not bot.TICKER.fullmatch(symbol):
+    if not config.TICKER.fullmatch(symbol):
         raise ValueError(f"'{symbol}' is not a ticker symbol")
     details, rows = stock_chart.fetch_rows(symbol)
     if not rows:
         raise ValueError(f"no market data for '{symbol}'")
-    columns = {name: np.array([r[i] for r in rows], dtype=float) for i, name in enumerate(("open", "high", "low", "close", "volume"), 1)}
+    columns = {
+        name: np.array([r[i] for r in rows], dtype=float)
+        for i, name in enumerate(("open", "high", "low", "close", "volume"), 1)
+    }
     return details, [r[0] for r in rows], columns
 
 
@@ -204,7 +232,9 @@ def analyse(symbol):
     details, dates, prices = load(symbol)
     closes, opens = prices["close"], prices["open"]
     if len(closes) < 60:
-        raise ValueError(f"only {len(closes)} days of prices for {details.get('symbol', symbol)}, which is too few for this")
+        raise ValueError(
+            f"only {len(closes)} days of prices for {details.get('symbol', symbol)}, which is too few for this"
+        )
     is_market = details.get("symbol") == MARKET
     if is_market:
         market_open, market_close = np.zeros(len(closes)) + 1, np.zeros(len(closes)) + 1
@@ -222,13 +252,21 @@ def analyse(symbol):
     for key, (_, direction, _) in SIGNALS.items():
         days = spaced(fired[key])
         records[key] = {
-            "days": days, "active": any(day >= len(closes) - ACTIVE_DAYS for day in np.flatnonzero(fired[key])),
+            "days": days,
+            "active": any(day >= len(closes) - ACTIVE_DAYS for day in np.flatnonzero(fired[key])),
             "by_horizon": {h: track_record(days, excess[h], direction) for h in HORIZONS},
         }
     return {
-        "symbol": details.get("symbol", symbol.upper()), "name": details.get("longName") or details.get("shortName") or symbol.upper(),
-        "currency": details.get("currency", ""), "dates": dates, "closes": closes, "ind": ind, "records": records, "is_market": is_market,
-        "levels": price_levels(prices["high"], prices["low"], closes), "volume": prices["volume"],
+        "symbol": details.get("symbol", symbol.upper()),
+        "name": details.get("longName") or details.get("shortName") or symbol.upper(),
+        "currency": details.get("currency", ""),
+        "dates": dates,
+        "closes": closes,
+        "ind": ind,
+        "records": records,
+        "is_market": is_market,
+        "levels": price_levels(prices["high"], prices["low"], closes),
+        "volume": prices["volume"],
     }
 
 
@@ -236,14 +274,22 @@ def report_text(result):
     closes, ind, dates = result["closes"], result["ind"], result["dates"]
     last, money = closes[-1], lambda v: f"{v:,.2f}"
     measure = "went up" if result["is_market"] else f"beat the market ({MARKET})"
-    lines = [f"Technical analysis of {result['name']} ({result['symbol']}), latest close {money(last)} {result['currency']} on {dates[-1]}", "", "Where it stands now:"]
+    lines = [
+        f"Technical analysis of {result['name']} ({result['symbol']}), latest close {money(last)} {result['currency']} on {dates[-1]}",
+        "",
+        "Where it stands now:",
+    ]
     for n in (20, 50, 200):
         value = ind[f"sma{n}"][-1]
         if not np.isnan(value):
-            lines.append(f"  {n}-day average: {money(value)} (price is {'above' if last > value else 'below'} it, by {abs(last / value - 1) * 100:.1f}%)")
+            lines.append(
+                f"  {n}-day average: {money(value)} (price is {'above' if last > value else 'below'} it, by {abs(last / value - 1) * 100:.1f}%)"
+            )
     if not np.isnan(ind["rsi"][-1]):
         reading = ind["rsi"][-1]
-        lines.append(f"  RSI (14 days): {reading:.1f} ({'above 70, called overbought' if reading > 70 else 'below 30, called oversold' if reading < 30 else 'between the common 30 and 70 levels'})")
+        lines.append(
+            f"  RSI (14 days): {reading:.1f} ({'above 70, called overbought' if reading > 70 else 'below 30, called oversold' if reading < 30 else 'between the common 30 and 70 levels'})"
+        )
     macd, line = ind["macd"][-1], ind["macd_signal"][-1]
     lines.append(f"  MACD: {macd:.2f}, {'above' if macd > line else 'below'} its signal line at {line:.2f}")
     if not np.isnan(ind["band_low"][-1]):
@@ -253,25 +299,45 @@ def report_text(result):
         lines.append(f"  Latest volume: {result['volume'][-1] / usual:.1f} times its 3-month average")
     below, above = result["levels"]
     if below:
-        lines.append("  Support, where past falls clustered: " + ", ".join(f"about {money(v)} ({n} turning points)" for v, n in below))
+        lines.append(
+            "  Support, where past falls clustered: "
+            + ", ".join(f"about {money(v)} ({n} turning points)" for v, n in below)
+        )
     if above:
-        lines.append("  Resistance, where past rises clustered: " + ", ".join(f"about {money(v)} ({n} turning points)" for v, n in above))
+        lines.append(
+            "  Resistance, where past rises clustered: "
+            + ", ".join(f"about {money(v)} ({n} turning points)" for v, n in above)
+        )
     active = [k for k, r in result["records"].items() if r["active"]]
     verdict_of = lambda k: (result["records"][k]["by_horizon"][MAIN_HORIZON] or {"verdict": "too few"})["verdict"]
     # Written here, not left to the model: asked to sum up all 12 lines itself, it misreported them in testing.
-    lines += ["", "Signals in the last 5 trading days: " + ("; ".join(f"{SIGNALS[k][0]} (verdict: {verdict_of(k)})" for k in active) if active else "none")]
+    lines += [
+        "",
+        "Signals in the last 5 trading days: "
+        + ("; ".join(f"{SIGNALS[k][0]} (verdict: {verdict_of(k)})" for k in active) if active else "none"),
+    ]
     tally = [verdict_of(k) for k in SIGNALS]
     lines.append(
-        f"Summary of all {len(tally)} signals on this stock: " + ", ".join(f"{tally.count(v)} {v}" for v in ("possible edge", "opposite of its usual reading", "no clear edge", "too few") if tally.count(v))
+        f"Summary of all {len(tally)} signals on this stock: "
+        + ", ".join(
+            f"{tally.count(v)} {v}"
+            for v in ("possible edge", "opposite of its usual reading", "no clear edge", "too few")
+            if tally.count(v)
+        )
     )
-    lines += ["", f"Track record on this stock's own history, {MAIN_HORIZON} trading days after each signal, how often it {measure}:"]
-    for key, (label, direction, meaning) in SIGNALS.items():
+    lines += [
+        "",
+        f"Track record on this stock's own history, {MAIN_HORIZON} trading days after each signal, how often it {measure}:",
+    ]
+    for key, (label, _direction, meaning) in SIGNALS.items():
         main = result["records"][key]["by_horizon"][MAIN_HORIZON]
         if not main or not main["n"]:
             lines.append(f"  {label}: no finished cases yet. Verdict: too few.")
             continue
         others = ", ".join(
-            f"after {h} days {r['share']:.0%} against {r['usual']:.0%}" for h, r in result["records"][key]["by_horizon"].items() if h != MAIN_HORIZON and r and r["n"]
+            f"after {h} days {r['share']:.0%} against {r['usual']:.0%}"
+            for h, r in result["records"][key]["by_horizon"].items()
+            if h != MAIN_HORIZON and r and r["n"]
         )
         lines.append(
             f"  {label} ({meaning}): {main['wins']} of {main['n']} times, {main['share']:.0%}, against {main['usual']:.0%} of all days. "
@@ -279,9 +345,11 @@ def report_text(result):
         )
     lines += [
         "",
-        "How to read this: \"possible edge\" needs at least 20 cases, a gap too big to expect by chance across 12 signals, and to hold in both the "
+        'How to read this: "possible edge" needs at least 20 cases, a gap too big to expect by chance across 12 signals, and to hold in both the '
         "earlier and later half of the history. Costs and dividends aren't counted. This stock also survived to be tested, which flatters "
-        "its history. All of this describes the past, and none of it predicts prices. Type /chart " + result["symbol"] + " to explore the chart.",
+        "its history. All of this describes the past, and none of it predicts prices. Type /chart "
+        + result["symbol"]
+        + " to explore the chart.",
     ]
     return "\n".join(lines)
 
@@ -289,8 +357,8 @@ def report_text(result):
 EXPLAIN = (
     "Explain this technical analysis to a learner in under 150 words, using only the report. Say where the stock stands, "
     "which signals are active with their verdicts, and quote the summary line. Don't go through the other signals one by one: "
-    "the full list is already on screen. If a verdict is \"no clear edge\" or \"too few\", say that plainly rather than repeating "
-    "the signal's usual reading as if it worked. \"No clear edge\" means none was found, not that one is impossible. "
+    'the full list is already on screen. If a verdict is "no clear edge" or "too few", say that plainly rather than repeating '
+    'the signal\'s usual reading as if it worked. "No clear edge" means none was found, not that one is impossible. '
     "Don't predict prices, and don't say to buy or sell.\n\n"
 )
 

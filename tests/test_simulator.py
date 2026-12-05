@@ -1,4 +1,5 @@
-"""Quick self-check of the practice portfolios, no Ollama or internet needed:  python test_simulator.py"""
+"""Quick self-check of the practice portfolios, no Ollama or internet needed:  python -m tests.test_simulator"""
+
 import contextlib
 import io
 import json
@@ -7,12 +8,13 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import bot
-import simulator as sim
+from amog import market, storage
+from amog import simulator as sim
+from amog.assistant import core
 
 NY = sim.NY
 TEST_DATA = Path(tempfile.mkdtemp())
-bot.use_data_dir(TEST_DATA)  # your real portfolios and logs are never touched
+storage.use_data_dir(TEST_DATA)  # your real portfolios and logs are never touched
 
 
 def series(prices, start="2026-01-05", splits=None):
@@ -34,19 +36,23 @@ def order(symbol, target, confidence="medium"):
 
 
 # The rules: bad symbols, shorts, oversized positions and too many orders never get through.
-orders, refused = sim.validate_orders([
-    {"symbol": "aapl", "target_percent": 50, "reason": "r", "source": "data", "confidence": "high"},
-    {"symbol": "SPY", "target_percent": 90},
-    {"symbol": "MSFT", "target_percent": -20},
-    {"symbol": "FAKE", "target_percent": 5},
-    {"symbol": "NVDA", "target_percent": float("nan")},
-    {"symbol": "XOM", "target_percent": True},
-    "garbage",
-])
+orders, refused = sim.validate_orders(
+    [
+        {"symbol": "aapl", "target_percent": 50, "reason": "r", "source": "data", "confidence": "high"},
+        {"symbol": "SPY", "target_percent": 90},
+        {"symbol": "MSFT", "target_percent": -20},
+        {"symbol": "FAKE", "target_percent": 5},
+        {"symbol": "NVDA", "target_percent": float("nan")},
+        {"symbol": "XOM", "target_percent": True},
+        "garbage",
+    ]
+)
 assert [(o["symbol"], o["target"]) for o in orders] == [("AAPL", 10.0), ("SPY", 25.0)], orders
 assert len(refused) == 7 and any("short" in r for r in refused) and any("approved list" in r for r in refused), refused
 assert sim.validate_orders("not a list") == ([], [])
-assert sim.validate_orders([{"symbol": "AAPL", "target_percent": 5, "confidence": "certain"}])[0][0]["confidence"] == "low"
+assert (
+    sim.validate_orders([{"symbol": "AAPL", "target_percent": 5, "confidence": "certain"}])[0][0]["confidence"] == "low"
+)
 many, refused = sim.validate_orders([{"symbol": s, "target_percent": 1} for s in sim.STOCKS[:8]])
 assert len(many) == sim.MAX_ORDERS and len(refused) == 3
 
@@ -84,7 +90,9 @@ p = sim.new_portfolio("2026-01-05")
 for symbol in ("AAPL", "MSFT", "NVDA"):
     sim.fill_orders(p, [order(symbol, 10)], "2026-01-06", bars, 90)
 invested = sum(p["shares"].values()) * 100
-assert p["cash"] >= 0.9 * (p["cash"] + invested) - 1e-6 and invested < 10_000, p  # slippage shrinks the total the floor is measured on
+assert p["cash"] >= 0.9 * (p["cash"] + invested) - 1e-6 and invested < 10_000, (
+    p
+)  # slippage shrinks the total the floor is measured on
 p = sim.new_portfolio("2026-01-05")
 sim.fill_orders(p, [order("AAPL", 10)], "2026-01-06", bars, 0)
 sim.fill_orders(p, [order("AAPL", 0)], "2026-01-06", bars, 0)
@@ -114,8 +122,15 @@ assert p["shares"]["AAPL"] == 200 and p["equity"][-1][1] == 10_000, p
 
 # What if: a trade that won is compared correctly with not trading and with the opposite.
 bars = {sim.BENCHMARK: series([(100, 100)] * 8), "AAPL": series([(100, 100)] + [(100, 110)] * 7)}
-fills = [{"portfolio": "main", "date": "2026-01-05", "before": {"cash": 100.0}, "after": {"AAPL": 100.0, "cash": 0.0},
-          "trades": [{"symbol": "AAPL", "side": "buy", "confidence": "high"}]}]
+fills = [
+    {
+        "portfolio": "main",
+        "date": "2026-01-05",
+        "before": {"cash": 100.0},
+        "after": {"AAPL": 100.0, "cash": 0.0},
+        "trades": [{"symbol": "AAPL", "side": "buy", "confidence": "high"}],
+    }
+]
 row = sim.what_if(fills, bars, 5)[0]
 assert abs(row["actual"] - 110) < 1e-9 and row["no_trade"] == 100 and abs(row["opposite"] - 90) < 1e-9, row
 assert sim.what_if(fills, bars, 50) == []  # not enough days yet
@@ -134,7 +149,10 @@ assert sim.random_percentile(0.1, 3, 0, start, end, {}) is None
 
 # The schedule, New York time: reads are found, and a decision can't be made once the next open has passed.
 at = lambda text: datetime.fromisoformat(text).replace(tzinfo=NY)
-assert [s.strftime("%H:%M") for s in sim.slots_between(at("2026-01-06T08:00"), at("2026-01-06T12:30"))] == ["08:30", "12:00"]
+assert [s.strftime("%H:%M") for s in sim.slots_between(at("2026-01-06T08:00"), at("2026-01-06T12:30"))] == [
+    "08:30",
+    "12:00",
+]
 assert sim.slots_between(at("2026-01-06T08:31"), at("2026-01-06T09:00")) == []
 assert len(sim.slots_between(at("2026-01-05T18:30"), at("2026-01-07T08:30"))) == 5
 assert not sim.decision_window_open("2026-01-06", at("2026-01-06T17:59"))
@@ -157,16 +175,21 @@ p = sim.new_portfolio(session)
 sim.sim_dir().mkdir(parents=True, exist_ok=True)
 stories = [{"title": "Oil jumps", "summary": "", "link": "https://x.test/1"}]
 real_ask = sim.ask_json
-sim.ask_json = lambda prompt, schema: {"summary": "s", "orders": [
-    {"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "Oil is up 77.7%", "source": "news 9"},
-    {"symbol": "AAPL", "target_percent": 200, "confidence": "low", "reason": "ok", "source": "data"},
-]}
+sim.ask_json = lambda prompt, schema: {
+    "summary": "s",
+    "orders": [
+        {"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "Oil is up 77.7%", "source": "news 9"},
+        {"symbol": "AAPL", "target_percent": 200, "confidence": "low", "reason": "ok", "source": "data"},
+    ],
+}
 now = at("2026-03-02T18:00")
 assert sim.decide("main", p, bars, stories, "S&P flat", session, now)
 record = sim.read_jsonl("decisions.jsonl")[-1]
 assert p["pending"][0]["decided"] == session and [o["target"] for o in p["pending"][0]["orders"]] == [8.0, 10.0]
-assert any("77.7" in f for f in record["flags"]) and any("news 9" in f for f in record["flags"]) and record["refused"], record
-log = (bot.KNOWLEDGE_DIR / "market-log" / "market-log-2026-03-02.md").read_text(encoding="utf-8")
+assert (
+    any("77.7" in f for f in record["flags"]) and any("news 9" in f for f in record["flags"]) and record["refused"]
+), record
+log = (storage.KNOWLEDGE_DIR / "market-log" / "market-log-2026-03-02.md").read_text(encoding="utf-8")
 assert "XOM to 8%" in log and "Flagged" in log
 sim.ask_json = lambda prompt, schema: None
 assert sim.decide("main", p, bars, stories, "", session, now) is False  # the model is down: try again later
@@ -177,13 +200,20 @@ assert sim.decide("main", p, bars, stories, "", session, now) and len(p["pending
 # Sources: real citations pass, and the news strategy can't buy on price moves alone.
 three = [{"title": str(i), "summary": "", "link": ""} for i in range(3)]
 assert sim.cited_stories("news 1, 3", three) == [1, 3] and sim.cited_stories("News 2 and news 3", three) == [2, 3]
-assert sim.cited_stories("news 9", three) is None and sim.cited_stories("data", three) is None and sim.cited_stories("news 0", three) is None
+assert (
+    sim.cited_stories("news 9", three) is None
+    and sim.cited_stories("data", three) is None
+    and sim.cited_stories("news 0", three) is None
+)
 p = sim.new_portfolio(session)
-sim.ask_json = lambda prompt, schema: {"summary": "s", "orders": [
-    {"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "Oil jumps", "source": "news 1"},
-    {"symbol": "MSFT", "target_percent": 8, "confidence": "high", "reason": "rising", "source": "data"},
-    {"symbol": "KO", "target_percent": 0, "confidence": "low", "reason": "selling", "source": "data"},
-]}
+sim.ask_json = lambda prompt, schema: {
+    "summary": "s",
+    "orders": [
+        {"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "Oil jumps", "source": "news 1"},
+        {"symbol": "MSFT", "target_percent": 8, "confidence": "high", "reason": "rising", "source": "data"},
+        {"symbol": "KO", "target_percent": 0, "confidence": "low", "reason": "selling", "source": "data"},
+    ],
+}
 assert sim.decide("news", p, bars, stories, "", session, now)
 assert [o["symbol"] for o in p["pending"][0]["orders"]] == ["XOM", "KO"]
 assert any("MSFT" in r for r in sim.read_jsonl("decisions.jsonl")[-1]["refused"])
@@ -191,23 +221,38 @@ assert any("MSFT" in r for r in sim.read_jsonl("decisions.jsonl")[-1]["refused"]
 # A full day through tick(): reads and logs on schedule, decides at 18:00, trades next open, survives the PC being off.
 shutil.rmtree(sim.sim_dir())
 all_bars = {s: flat(60) for s in sim.UNIVERSE}
-real_fetch, real_read, real_snapshot = sim.fetch_all, sim.read_news, bot.market_snapshot
-sim.read_news, bot.market_snapshot = lambda: stories, lambda: "S&P flat"
+real_fetch, real_read, real_snapshot = sim.fetch_all, sim.read_news, market.market_snapshot
+sim.read_news, market.market_snapshot = lambda: stories, lambda: "S&P flat"
 visible = {}
+
+
 def fetch(symbols, start=None, end=None):
     cut = visible["through"]
     return {s: {k: (v[: cut + 1] if k != "splits" else v) for k, v in b.items()} for s, b in all_bars.items()}
+
+
 sim.fetch_all = fetch
 dates = all_bars["SPY"]["dates"]
+
+
 def on(i, clock):
     visible["through"] = i
     return datetime.fromisoformat(f"{dates[i]}T{clock}").replace(tzinfo=NY)
-sim.ask_json = lambda prompt, schema: {"summary": "s", "orders": [{"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "ok", "source": "news 1"}]} if "orders" in schema["properties"] else {"summary": "calm"}
+
+
+sim.ask_json = lambda prompt, schema: (
+    {
+        "summary": "s",
+        "orders": [{"symbol": "XOM", "target_percent": 8, "confidence": "high", "reason": "ok", "source": "news 1"}],
+    }
+    if "orders" in schema["properties"]
+    else {"summary": "calm"}
+)
 sim.tick(on(40, "07:00"))
 state = sim.load_state()
 assert state["portfolios"]["main"]["decided_through"] == dates[39] and not sim.read_jsonl("decisions.jsonl")
 sim.tick(on(40, "08:31"))
-log = (bot.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[40]}.md").read_text(encoding="utf-8")
+log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[40]}.md").read_text(encoding="utf-8")
 assert "## 08:30 New York time" in log and "calm" in log and "(late" not in log
 assert not sim.read_jsonl("decisions.jsonl")  # the morning read isn't a decision time
 mtime = (sim.sim_dir() / "state.json").stat().st_mtime_ns
@@ -226,7 +271,7 @@ sim.tick(on(41, "12:01"))
 state = sim.load_state()
 assert state["portfolios"]["main"]["shares"] and sim.read_jsonl("fills.jsonl")[0]["date"] == dates[41]
 assert state["portfolios"]["main"]["equity"][-1][0] == dates[40]  # today isn't over
-log = (bot.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[41]}.md").read_text(encoding="utf-8")
+log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[41]}.md").read_text(encoding="utf-8")
 assert "08:30 New York time" in log and "Not read" in log and "## 12:00" in log  # the morning was missed
 # The PC is off for two days. Coming back after the open is too late for those decisions, but the values still catch up.
 sim.tick(on(44, "10:00"))
@@ -234,7 +279,7 @@ state = sim.load_state()
 main = state["portfolios"]["main"]
 assert main["missed_decisions"] >= 1 and main["decided_through"] == dates[43], main["decided_through"]
 assert main["equity"][-1][0] == dates[43] and len(sim.read_jsonl("decisions.jsonl")) == 4
-log = (bot.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[44]}.md").read_text(encoding="utf-8")
+log = (storage.KNOWLEDGE_DIR / "market-log" / f"market-log-{dates[44]}.md").read_text(encoding="utf-8")
 assert "(late" in log
 # No market data: nothing is lost, and the read is tried again.
 before = sim.load_state()["last_check"]
@@ -245,11 +290,11 @@ sim.fetch_all = fetch
 sim.tick(on(44, "12:06"))
 assert sim.load_state()["last_check"] != before
 # Nothing to read: also tried again.
-sim.read_news, bot.market_snapshot = lambda: [], lambda: ""
+sim.read_news, market.market_snapshot = lambda: [], lambda: ""
 before = sim.load_state()["last_check"]
 sim.tick(on(44, "16:05"))
 assert sim.load_state()["last_check"] == before
-sim.read_news, bot.market_snapshot = lambda: stories, lambda: "S&P flat"
+sim.read_news, market.market_snapshot = lambda: stories, lambda: "S&P flat"
 
 # Started after the close but before 18:00: the first decision can still happen that evening.
 fresh = sim.start_state(fetch(None) if visible.update(through=20) is None else None, on(20, "17:30"))
@@ -264,7 +309,7 @@ state["portfolios"]["main"]["equity"][-1][1] = 70_000
 assert "STOP RULE REACHED" in sim.report(state, all_bars)
 state["started"] = (datetime.fromisoformat(dates[44]) - timedelta(days=31)).date().isoformat()
 sim.write_due_reports(state, all_bars, on(44, "12:00"))
-path = bot.KNOWLEDGE_DIR / "simulation-reports" / "report-after-1-month.md"
+path = storage.KNOWLEDGE_DIR / "simulation-reports" / "report-after-1-month.md"
 assert path.exists() and state["reports_done"] == [30]
 path.unlink()
 sim.write_due_reports(state, all_bars, on(44, "12:00"))
@@ -276,7 +321,7 @@ sim.save_state(state)
 count = len(sim.read_jsonl("decisions.jsonl"))
 sim.tick(on(45, "18:01"))
 assert len(sim.read_jsonl("decisions.jsonl")) == count
-sim.fetch_all, sim.read_news, bot.market_snapshot, sim.ask_json = real_fetch, real_read, real_snapshot, real_ask
+sim.fetch_all, sim.read_news, market.market_snapshot, sim.ask_json = real_fetch, real_read, real_snapshot, real_ask
 
 # Lessons: too few orders gives none; numbers it can't back up are dropped; nothing is used until you approve it.
 shutil.rmtree(sim.sim_dir())
@@ -286,68 +331,127 @@ when = datetime.fromisoformat("2026-03-20T18:00").replace(tzinfo=NY)
 state = {"started": "2026-01-05", "portfolios": {"main": {}}}
 sim.ask_json = lambda prompt, schema: (_ for _ in ()).throw(AssertionError("asked the model with too few orders"))
 assert sim.draft_lessons(state, lesson_bars, when) and sim.load_lessons() == [] and state["lessons_through"] == 2
-sim.sim_dir().joinpath("decisions.jsonl").write_text(json.dumps({"id": 1, "orders": [{"symbol": "XOM", "reason": "Oil is rising"}]}) + "\n", encoding="utf-8")
+sim.sim_dir().joinpath("decisions.jsonl").write_text(
+    json.dumps({"id": 1, "orders": [{"symbol": "XOM", "reason": "Oil is rising"}]}) + "\n", encoding="utf-8"
+)
 fills_text = "".join(
-    json.dumps({"portfolio": "main", "decision": 1, "date": lesson_bars[sim.BENCHMARK]["dates"][i], "before": {}, "after": {},
-                "trades": [{"symbol": "XOM", "side": "buy", "confidence": "high"}]}) + "\n" for i in range(12)
+    json.dumps(
+        {
+            "portfolio": "main",
+            "decision": 1,
+            "date": lesson_bars[sim.BENCHMARK]["dates"][i],
+            "before": {},
+            "after": {},
+            "trades": [{"symbol": "XOM", "side": "buy", "confidence": "high"}],
+        }
+    )
+    + "\n"
+    for i in range(12)
 )
 sim.sim_dir().joinpath("fills.jsonl").write_text(fills_text, encoding="utf-8")
 rows = sim.order_outcomes("main", lesson_bars)
-assert len(rows) == 12 and rows[0]["reason"] == "Oil is rising" and rows[0]["right"] is False and abs(rows[0]["own"] + 10) < 1e-9, rows[0]
+assert (
+    len(rows) == 12
+    and rows[0]["reason"] == "Oil is rising"
+    and rows[0]["right"] is False
+    and abs(rows[0]["own"] + 10) < 1e-9
+), rows[0]
 prompts = []
+
+
 def lesson_reply(prompt, schema):
     prompts.append(prompt)
-    return {"lessons": [{"text": "Be careful with oil buys.", "evidence": "12 finished orders, 0 right."}, {"text": "Buy more", "evidence": "It worked 97.5% of the time."}]}
+    return {
+        "lessons": [
+            {"text": "Be careful with oil buys.", "evidence": "12 finished orders, 0 right."},
+            {"text": "Buy more", "evidence": "It worked 97.5% of the time."},
+        ]
+    }
+
+
 sim.ask_json = lesson_reply
 state = {"started": "2026-01-05", "portfolios": {"main": {}}, "lessons_through": 0}
 assert sim.draft_lessons(state, lesson_bars, when)
 lessons = sim.load_lessons()
 assert [l["text"] for l in lessons] == ["Be careful with oil buys."] and lessons[0]["status"] == "pending", lessons
 assert sim.lessons_for("main") == []  # drafted, but not used
-assert "Waiting for you" in sim.lessons_command("") and "no lesson number" in sim.lessons_command("approve 99") and "Usage" in sim.lessons_command("banana")
+assert (
+    "Waiting for you" in sim.lessons_command("")
+    and "no lesson number" in sim.lessons_command("approve 99")
+    and "Usage" in sim.lessons_command("banana")
+)
 assert sim.draft_lessons(state, lesson_bars, when) and len(prompts) == 1  # only once a month
 sim.ask_json = lambda prompt, schema: None
-assert sim.draft_lessons({"started": "2026-01-05", "portfolios": {"main": {}}, "lessons_through": 0}, lesson_bars, when) is False  # model down: try again
+assert (
+    sim.draft_lessons({"started": "2026-01-05", "portfolios": {"main": {}}, "lessons_through": 0}, lesson_bars, when)
+    is False
+)  # model down: try again
 assert sim.lessons_for("main") == []
 assert "approved" in sim.lessons_command("approve 1")
 assert sim.lessons_for("main") == ["Be careful with oil buys."]
-assert "Be careful" in (bot.KNOWLEDGE_DIR / "lessons" / "lessons-main.md").read_text(encoding="utf-8")
+assert "Be careful" in (storage.KNOWLEDGE_DIR / "lessons" / "lessons-main.md").read_text(encoding="utf-8")
 seen = []
 sim.ask_json = lambda prompt, schema: seen.append(prompt) or {"summary": "s", "orders": []}
 p = sim.new_portfolio(session)
 assert sim.decide("main", p, bars, stories, "", session, now) and "Be careful with oil buys." in seen[-1]
-assert sim.decide("trend", p, bars, stories, "", session, now) and "Be careful with oil buys." not in seen[-1]  # its own lessons only
+assert (
+    sim.decide("trend", p, bars, stories, "", session, now) and "Be careful with oil buys." not in seen[-1]
+)  # its own lessons only
 assert "rejected" in sim.lessons_command("reject 1") and sim.lessons_for("main") == []
 sim.sim_dir().joinpath("lessons.json").write_text("not json", encoding="utf-8")
 assert sim.load_lessons() == []
 sim.save_lessons([{"id": 1, "portfolio": "main", "text": "t", "evidence": "e", "status": "pending"}])
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
-    bot.Bot()
+    core.Bot()
 assert "1 lesson(s)" in out.getvalue()
 sim.save_lessons([])
 sim.ask_json = real_ask
 
 # The graphs: they build with no data or a lot, and text from the news can't break out of the page.
-import dashboard
+from amog import dashboard
+
 sim.sim_dir().joinpath("fills.jsonl").write_text("", encoding="utf-8")
-sim.sim_dir().joinpath("decisions.jsonl").write_text(json.dumps({
-    "id": 1, "portfolio": "main", "session": "2026-01-05", "summary": "</script><script>alert(1)</script>", "orders": [], "refused": [], "flags": [],
-    "news": [{"title": "<img src=x onerror=alert(1)>", "link": "javascript:alert(1)"}],
-}) + "\n", encoding="utf-8")
+sim.sim_dir().joinpath("decisions.jsonl").write_text(
+    json.dumps(
+        {
+            "id": 1,
+            "portfolio": "main",
+            "session": "2026-01-05",
+            "summary": "</script><script>alert(1)</script>",
+            "orders": [],
+            "refused": [],
+            "flags": [],
+            "news": [{"title": "<img src=x onerror=alert(1)>", "link": "javascript:alert(1)"}],
+        }
+    )
+    + "\n",
+    encoding="utf-8",
+)
 graph_bars = {s: flat(30, 100.0 + i) for i, s in enumerate(sim.UNIVERSE)}
 start_day = graph_bars[sim.BENCHMARK]["dates"][0]
-empty = {"started": "2026-01-05", "start_session": start_day, "portfolios": {name: sim.new_portfolio(start_day) for name in sim.STRATEGIES}}
+empty = {
+    "started": "2026-01-05",
+    "start_session": start_day,
+    "portfolios": {name: sim.new_portfolio(start_day) for name in sim.STRATEGIES},
+}
 data = dashboard.build_data(empty, graph_bars)
 assert [p["name"] for p in data["portfolios"]] == list(sim.STRATEGIES) and data["market"] == [] and data["band"] == []
 html = dashboard.render(data)
-assert "</script><script>alert" not in html and "__DATA__" not in html and html.count("<script") == 2, "news text could break out of the page"
+assert "</script><script>alert" not in html and "__DATA__" not in html and html.count("<script") == 2, (
+    "news text could break out of the page"
+)
 filled = sim.new_portfolio(start_day)
 sim.advance(filled, graph_bars, graph_bars[sim.BENCHMARK]["dates"][-1], graph_bars[sim.BENCHMARK]["dates"][-1], 0)
 empty["portfolios"]["main"] = filled
 data = dashboard.build_data(empty, graph_bars)
 main_data = data["portfolios"][0]
-assert len(main_data["series"]) == 29 and main_data["series"][-1][1] == 0 and len(data["market"]) == 29 and len(data["band"]) == 29, main_data
+assert (
+    len(main_data["series"]) == 29
+    and main_data["series"][-1][1] == 0
+    and len(data["market"]) == 29
+    and len(data["band"]) == 29
+), main_data
 assert all(low <= high for _, low, high in data["band"])
 path = dashboard.write_page(empty, graph_bars)
 assert path.exists() and not path.with_suffix(".tmp").exists() and path.parent == sim.sim_dir()
@@ -391,6 +495,6 @@ except ZeroDivisionError:
 assert not sim.LOCK.exists()  # a crash doesn't block later runs
 sim.LOCK = real_lock
 
-assert "simulation" in bot.DATA_ITEMS
+assert "simulation" in storage.DATA_ITEMS
 shutil.rmtree(TEST_DATA, ignore_errors=True)
 print("ok")

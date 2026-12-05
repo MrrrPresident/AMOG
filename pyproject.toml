@@ -1,0 +1,25 @@
+[project]
+name = "amog"
+version = "1.0.0"
+description = "A local AI assistant"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["amog/pages"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "C90", "SIM", "PIE", "RET", "PL"]
+ignore = [
+    "PLR2004", # small plain numbers read fine where they're used
+    "PLR0913", # the model's request options are clearer spelled out
+    "PLC0415", # slow, optional libraries (ddgs, pypdf, PIL) are imported only when used
+    "SIM105",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "E501", "E731", "E741", "B", "PL", "SIM", "RET", "C90", "PIE"]
+"eval_bot.py" = ["E402"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15

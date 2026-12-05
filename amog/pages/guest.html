@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AMOG guest chat</title><!--APP_LINKS--><style>/*BASE_STYLE*/
+body{display:flex;align-items:center;justify-content:center;padding:20px}
+main{width:100%;max-width:380px;text-align:center}h1{font-size:30px;margin:0 0 12px}p{color:var(--dim);margin:0 0 14px}
+button{width:100%;padding:12px;background:var(--accent);color:#1a0e0b;font-weight:600}button:hover:not(:disabled){background:var(--accent)}
+#error{min-height:24px;margin-top:12px;color:#ff9c8a}
+</style></head><body><main><h1>AMOG</h1>
+<p id="about">You've been invited to a private guest chat. It can search the web and look up stocks and news. Nothing you say is saved, and the chat ends when the link's time runs out.</p>
+<button id="start" hidden>Start the chat</button><div id="error" role="alert"></div></main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1);
+const ended = message => { $("start").hidden = true; $("about").hidden = true; $("error").textContent = message; };
+async function begin() {
+  try {
+    const status = await (await fetch("/api/guest/status")).json();
+    if (status.guest) return location.replace("/");
+    if (!token) return ended("This guest link has ended or was already used.");
+    $("start").hidden = false;
+  } catch { ended("Can't reach AMOG."); }
+}
+// Only this button uses the link, so a messaging app previewing it can't use it up.
+$("start").addEventListener("click", async () => {
+  $("start").disabled = true; $("error").textContent = "";
+  try {
+    const r = await fetch("/api/guest/join", {method: "POST", headers: {"X-Requested-With": "amog"}, body: JSON.stringify({token})});
+    if (r.ok) { history.replaceState(null, "", "/guest"); return location.replace("/"); }
+    const why = (await r.json()).error;
+    if (r.status === 410) return ended(why);
+    $("error").textContent = why;
+  } catch { $("error").textContent = "Can't reach AMOG."; }
+  $("start").disabled = false;
+});
+begin();
+</script></body></html>

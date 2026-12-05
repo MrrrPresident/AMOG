@@ -29,7 +29,7 @@ python bot.py
 
 Make sure Ollama is running (it starts automatically after install on most systems).
 
-**Prefer a window to the terminal?** Put `gui.py` in the same folder and run:
+**Prefer a window to the terminal?** Run:
 
 ```
 python gui.py
@@ -51,12 +51,24 @@ To get AMOG's icon on an Android home screen, remove any old shortcut, then in C
 Don't use `tailscale funnel`, port forwarding or any other public tunnel: those put AMOG on the open internet. AMOG can read your files, change its memory and move its data, so a password shouldn't be its only protection.
 
 Other things to know:
-- **One conversation:** every device logged in sees the same chat, and only one message runs at a time. If your signal drops, the answer is waiting when you reconnect. The chat on screen resets when `web.py` restarts, which also logs you out.
+- **One conversation:** every device logged in sees the same chat, and only one message runs at a time, guests included. If your signal drops, the answer is waiting when you reconnect. The chat on screen resets when `web.py` restarts, which also logs you out.
 - **Use the web page or the desktop window, not both at once:** each keeps its own copy of what it has learned in memory, and the last one to save wins.
 - **Uploads** go to this PC and are deleted once read, up to 25 MB each. To keep a file for good, put it in the `knowledge` folder on the PC.
 - **`quit`** doesn't stop the web version, because you couldn't restart it from your phone.
 - **Five wrong passwords** pause logins for 5 minutes.
 - **Linux:** the web page needs no desktop, but the voice code also needs `python3-tk` installed, and `--install` is Windows-only.
+
+## Guest links
+
+To let someone use AMOG for a while, press **Guest link** on the web page, choose how long it lasts (15 minutes to 24 hours), and send them the link. It's shown once.
+
+- **It works once, on one device.** Previewing it in a messaging app doesn't use it up: the guest has to press Start. Opening it while logged in as yourself is refused, so you can't use it up by accident either.
+- **They get their own chat,** with web search, stocks, charts, technical analysis and news. They can't see your chats, memory, knowledge folder, notes, practice portfolios or logs, and they can't upload files. These are refused by the server, not just hidden, and anything new is off for guests until it's added to `amog/assistant/profile.py`.
+- **Nothing is saved.** Their chat is kept in memory only and is dropped when the time runs out, when they press Leave, when you end it, or when `web.py` restarts. You see only that a link is in use and when it ends, never what they said.
+- **They can't reach your network through AMOG.** Pages it opens for a guest must be on the public internet, so it won't read this PC or your other devices for them.
+- **They wait their turn.** There's one GPU, so if you're both asking, the second message waits, and a long answer holds up the other person.
+
+**A guest also needs a way to reach this PC,** because AMOG stays private on Tailscale. They install Tailscale with their own free account, and you share only this PC with them from the [Machines page](https://login.tailscale.com/admin/machines) (the machine's menu, then **Share**). Remove them there afterwards: the guest link ends by itself, but their Tailscale access doesn't. Until you remove them they can try anything else on this PC that accepts network connections, which you can limit with Tailscale's access rules. Don't use `tailscale funnel` for a guest: that puts AMOG on the open internet.
 
 ## Using it
 
@@ -85,7 +97,7 @@ Other things to know:
 | `/reset` | Clears the current conversation |
 | `/quit` | Exit |
 
-You don't need the `/`, and the commands also have French and Turkish words: `portfolio`, `portefeuille` and `portföyüm` all work, as do `chart AAPL`, `graphique AAPL` and `grafik AAPL`. A word only counts as a command if what follows fits it, so "stock market crash" is still a sentence. Tickers must be in capitals without a `/`. In other languages, or in your own words, just ask: the model can open the read-only screens (portfolio, graphs, memory, lessons, charts), but anything that changes data must be typed as a command. To add a language, add it to `LANGUAGES` and its words to `COMMAND_WORDS` in `bot.py`. Everything AMOG writes in the chat follows the language you last wrote in: help, reports, `/ta`, and status messages, in any language the model knows. Outside English this adds a short wait, about a second for a status line and longer for a big report. If a translation changes a number or a link, you get that part in English instead. The window's buttons, the graph pages, the market logs and the file names stay in English.
+You don't need the `/`, and the commands also have French and Turkish words: `portfolio`, `portefeuille` and `portföyüm` all work, as do `chart AAPL`, `graphique AAPL` and `grafik AAPL`. A word only counts as a command if what follows fits it, so "stock market crash" is still a sentence. Tickers must be in capitals without a `/`. In other languages, or in your own words, just ask: the model can open the read-only screens (portfolio, graphs, memory, lessons, charts), but anything that changes data must be typed as a command. To add a language, add it to `LANGUAGES` and its words to `COMMAND_WORDS` in `amog/commands.py`. Everything AMOG writes in the chat follows the language you last wrote in: help, reports, `/ta`, and status messages, in any language the model knows. Outside English this adds a short wait, about a second for a status line and longer for a big report. If a translation changes a number or a link, you get that part in English instead. The window's buttons, the graph pages, the market logs and the file names stay in English.
 
 Anything else is just a normal conversation. AMOG decides by itself when to **search the web** (news, weather, prices, recent facts, anything it's unsure of) and when to **show a picture** ("show me a red panda"); you don't need to say "search". Pictures appear in the window (`gui.py`); the terminal prints their link. Every message and reply in the window has a **Copy** link under it.
 
@@ -97,7 +109,7 @@ It searches by keyword, so a question worded very differently from the file can 
 
 Don't put secrets in this folder. Web search stays on, and a page or file with hidden instructions could in principle get the model to send what it has read in a search. Use `/doc`, which turns web search off, for a private file.
 
-Web searches about finance (stocks, investing, inflation, trading and so on, in English, French or Turkish) only use an approved list of sites: regulators and central banks such as the SEC, Investor.gov, FINRA, the Federal Reserve, the Bank of Canada and the AMF, then established publishers such as Investopedia, Morningstar, Reuters and Bloomberg. Edit the list at the top of `bot.py` (`OFFICIAL_FINANCE_SITES` and `ESTABLISHED_FINANCE_SITES`). Finance questions are always looked up there before it answers, which adds several seconds. If none of them has results, it says so rather than using other sites. This limits where information comes from, but it doesn't check each claim: reputable sources can be wrong or out of date, and the model can misread them, so check the linked source before relying on anything.
+Web searches about finance (stocks, investing, inflation, trading and so on, in English, French or Turkish) only use an approved list of sites: regulators and central banks such as the SEC, Investor.gov, FINRA, the Federal Reserve, the Bank of Canada and the AMF, then established publishers such as Investopedia, Morningstar, Reuters and Bloomberg. Edit the list at the top of `amog/research.py` (`OFFICIAL_FINANCE_SITES` and `ESTABLISHED_FINANCE_SITES`). Finance questions are always looked up there before it answers, which adds several seconds. If none of them has results, it says so rather than using other sites. This limits where information comes from, but it doesn't check each claim: reputable sources can be wrong or out of date, and the model can misread them, so check the linked source before relying on anything.
 
 Market data comes from Yahoo Finance's unofficial feed, which is free but can be delayed, change or stop working. This is a learning tool: the numbers are real, but the model's explanations can be wrong, chart reading doesn't predict prices, and none of it is financial advice.
 
@@ -145,7 +157,7 @@ AMOG runs four portfolios of fake money ($100,000 each) on real prices, for 12 m
 - **Decisions:** after each trading day's close (the 18:00 read), each strategy may propose up to 5 trades, with a reason and a source. If the PC was off, it can still decide until the next market open, and after that the decision is counted as missed, because it would already know that price.
 - **Fills:** at the next day's opening price, with a 0.1% cost for slippage. Code enforces the limits: no more than 10% in a stock or 25% in a fund when buying, no short selling or borrowing, and at least 30% cash for `cautious`. Values catch up on days the PC was off.
 - **Results:** `/portfolio` or `python simulator.py --report` compares each one with the S&P 500 fund (SPY) and with 5,000 random portfolios, shows the "what if" branches (the trades against not trading, or the opposite) and tracks how each confidence level did. Reports are also saved in `knowledge/simulation-reports/` after 1, 3, 6 and 12 months. A portfolio 15 points behind SPY is flagged, but it isn't stopped.
-- **Graphs:** the ▦ Graphs button, `dashboard` or `/dashboard` or `python dashboard.py` opens a page showing each portfolio against the market and random portfolios, its holdings, the "what if" results, how its confidence has held up, and every decision with its reasons. It's one local file with no outside scripts, rebuilt after each read, and an open page reloads itself every 5 minutes.
+- **Graphs:** the ▦ Graphs button, `dashboard` or `/dashboard` or `python -m amog.dashboard` opens a page showing each portfolio against the market and random portfolios, its holdings, the "what if" results, how its confidence has held up, and every decision with its reasons. It's one local file with no outside scripts, rebuilt after each read, and an open page reloads itself every 5 minutes.
 - **Lessons:** every 30 days, each portfolio with at least 10 finished orders drafts up to 3 lessons from its results. Any that quote numbers its results don't contain are dropped. Nothing changes until you decide: `/lessons` lists them, and `/lessons approve 3` or `/lessons reject 3` settles one. Approved lessons go into that portfolio's future decisions (its latest 5) and into `knowledge/lessons/`. A pattern from a few trades can be luck, and approving lessons also changes a strategy partway through, which makes results before and after harder to compare.
 - **Crash replays:** `python simulator.py --stress` throws reckless orders at the rules through 2008, 2020 and 2022. It checks only that the rules hold, and doesn't show returns.
 
@@ -153,9 +165,24 @@ Dividends aren't counted, for the portfolios or for SPY, and it buys fractions o
 
 ## Moving the data
 
-Its data is `memory.json`, `feeds.json`, the `knowledge` folder and the search index. It warns you once when these pass 5 GB or the drive drops under 5 GB free (`STORAGE_WARN_BYTES` and `LOW_DISK_BYTES` in `bot.py`). It doesn't move anything by itself: you choose the place with `/moveto <folder>`. It copies everything, compares each file byte by byte, switches over, and only then deletes the old copy. If anything goes wrong before the switch, the old data is left as it was. It won't overwrite existing data in the new folder.
+Its data is `memory.json`, `feeds.json`, the `knowledge` folder and the search index. It warns you once when these pass 5 GB or the drive drops under 5 GB free (`STORAGE_WARN_BYTES` and `LOW_DISK_BYTES` in `amog/storage.py`). It doesn't move anything by itself: you choose the place with `/moveto <folder>`. It copies everything, compares each file byte by byte, switches over, and only then deletes the old copy. If anything goes wrong before the switch, the old data is left as it was. It won't overwrite existing data in the new folder.
 
 The location is remembered in `data_location.txt`. If that drive is unplugged, the bot stops with a message when it starts, so it never begins with empty memory by mistake. The program and its voices stay in this folder.
+
+## The code
+
+`bot.py`, `gui.py`, `web.py` and `simulator.py` are small launchers, so the commands above and the scheduled market watch stay the same. The code is in `amog/`:
+
+| Where | What |
+|---|---|
+| `amog/assistant/` | The assistant: `core.py` handles each message, `conversation.py` talks to the model, `toolbox.py` runs its tools, `profile.py` says what a guest may do |
+| `amog/config.py`, `llm.py`, `storage.py` | Settings, calls to Ollama, where the data lives |
+| `amog/commands.py`, `change_requests.py`, `patterns.py`, `translation.py` | Understanding messages in any language, and replying in them |
+| `amog/research.py`, `knowledge.py`, `market.py`, `verification.py` | The web and official figures, your files, prices, checking answers against sources |
+| `amog/simulator.py`, `technical.py`, `dashboard.py`, `stock_chart.py` | Practice portfolios, technical analysis, graphs, charts |
+| `amog/speech.py`, `amog/desktop/`, `amog/web/`, `amog/pages/` | Voices, the desktop window, the web server and its guest links, the HTML pages |
+
+`python -m tests` runs every self-check, with no Ollama or internet needed. `python -m ruff check .` and `python -m ruff format .` check the code style, set in `pyproject.toml` (install it with `python -m pip install ruff`).
 
 ## Notes
 

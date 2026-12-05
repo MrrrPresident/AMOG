@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AMOG</title><!--APP_LINKS--><style>/*BASE_STYLE*/
+body{display:flex;align-items:center;justify-content:center;padding:20px}
+form{width:100%;max-width:340px;text-align:center}h1{font-size:30px;margin:0 0 18px}
+input{width:100%;font:inherit;font-size:16px;color:var(--text);background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:12px 14px}
+button{width:100%;margin-top:10px;padding:12px;background:var(--accent);color:#1a0e0b;font-weight:600}button:hover:not(:disabled){background:var(--accent)}
+#error{min-height:24px;margin-top:10px;color:#ff9c8a}
+</style></head><body><form id="f"><h1>AMOG</h1>
+<label for="p" style="position:absolute;left:-9999px">Password</label>
+<input id="p" type="password" placeholder="Password" autocomplete="current-password" autofocus required>
+<button id="b">Log in</button><div id="error" role="alert"></div></form>
+<script>
+document.getElementById("f").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const b = document.getElementById("b"), e = document.getElementById("error");
+  b.disabled = true; e.textContent = "";
+  try {
+    const r = await fetch("/api/login", {method: "POST", headers: {"X-Requested-With": "amog"}, body: JSON.stringify({password: document.getElementById("p").value})});
+    if (r.ok) return location.reload();
+    e.textContent = (await r.json()).error;
+  } catch { e.textContent = "Can't reach AMOG."; }
+  b.disabled = false;
+});
+</script></body></html>
