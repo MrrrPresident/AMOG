@@ -182,6 +182,8 @@ The location is remembered in `data_location.txt`. If that drive is unplugged, t
 | `amog/simulator.py`, `technical.py`, `dashboard.py`, `stock_chart.py` | Practice portfolios, technical analysis, graphs, charts |
 | `amog/speech.py`, `amog/desktop/`, `amog/web/`, `amog/pages/` | Voices, the desktop window, the web server and its guest links, the HTML pages |
 
+In Task Manager's **Details** tab, AMOG shows as **AMOG.exe** (the web server), **AMOG Window.exe** and **AMOG Market Watch.exe**. Its **Processes** tab still says Python: that label is inside the program file, and changing it would break Python's signature, which Smart App Control requires. These are renamed copies of Python in the `runtime` folder, about 14 MB, made automatically and made again after a Python upgrade. After upgrading Python, also run `python simulator.py --install` so the scheduled market watch uses the new copy. If the copies can't be made or run, AMOG just runs under plain Python. `python web.py` from a terminal also leaves a small `python.exe` waiting in that terminal: end **AMOG.exe**, and that goes too. `python bot.py` and the other commands still show as Python.
+
 `python -m tests` runs every self-check, with no Ollama or internet needed. `python -m ruff check .` and `python -m ruff format .` check the code style, set in `pyproject.toml` (install it with `python -m pip install ruff`).
 
 ## Notes

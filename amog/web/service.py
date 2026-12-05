@@ -12,9 +12,8 @@ import getpass
 import subprocess
 import sys
 import threading
-from pathlib import Path
 
-from amog import config, llm
+from amog import config, launcher, llm
 from amog.web import auth, chatroom, handler
 
 TASK_NAME = "AMOG web"
@@ -34,7 +33,7 @@ def run_server():
 def install():
     if not auth.AUTH_FILE.exists():
         raise SystemExit("Choose a password first:  python web.py --set-password")
-    runner = Path(sys.executable).with_name("pythonw.exe")
+    runner = launcher.scheduled_runner("AMOG")
     script = (
         f"$a = New-ScheduledTaskAction -Execute '{runner}' -Argument '\"{config.BASE / 'web.py'}\"' -WorkingDirectory "
         f"'{config.BASE}';"

@@ -11,6 +11,7 @@ NAMES = (
     "test_web",
     "test_guests",
     "test_formatting",
+    "test_launcher",
     "test_pages",
 )
 failed = [

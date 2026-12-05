@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import requests
 
-from amog import config, market, research, storage, verification
+from amog import config, launcher, market, research, storage, verification
 
 NY = ZoneInfo("America/New_York")
 SLOTS = ("08:30", "12:00", "16:00", "18:00")
@@ -1171,7 +1171,7 @@ def run_stress():
 # ----------------------------------------------------------------------------
 def install():
     """A Windows task that runs a tick every 5 minutes while you're signed in, hidden, including on battery."""
-    runner = Path(sys.executable).with_name("pythonw.exe")
+    runner = launcher.scheduled_runner("AMOG Market Watch")
     script = (
         f"$a = New-ScheduledTaskAction -Execute '{runner}' -Argument '\"{config.BASE / 'simulator.py'}\" --tick' "
         f"-WorkingDirectory '{config.BASE}';"
