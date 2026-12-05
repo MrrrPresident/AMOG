@@ -1,0 +1,30 @@
+# Personal data: never in Git
+web_auth.json
+memory.json
+feeds.json
+data_location.txt
+wave_size.txt
+predictions.jsonl
+knowledge_index.sqlite*
+simulation/
+knowledge/*
+!knowledge/stock-market-and-chart-basics.md
+
+# Made or downloaded by AMOG itself
+voices/
+runtime/
+runtime.new/
+runtime.old/
+eval_results/
+*.log
+market_watch.lock
+*.tmp
+
+# Python and tools
+__pycache__/
+*.pyc
+.ruff_cache/
+.venv/
+
+# Design source, kept out of the code
+*.fig

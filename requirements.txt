@@ -1,0 +1,9 @@
+requests
+feedparser
+ddgs
+piper-tts
+pillow
+pypdf
+python-docx
+numpy
+tzdata
