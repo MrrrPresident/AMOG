@@ -100,6 +100,7 @@ def build_data(state, bars, now=None):
                 "cash": p["cash"] / value * 100 if value else 100,
                 "pending": sum(len(b["orders"]) for b in p["pending"]),
                 "missed": p["missed_decisions"],
+                "late": p.get("late_decisions", 0),
                 "stop": market is not None and (gain - market) * 100 <= -sim.STOP_RULE_POINTS,
                 "what_if": what_ifs,
                 "confidence": sim.confidence_record(own, bars, sim.WHAT_IF_DAYS[-1]),

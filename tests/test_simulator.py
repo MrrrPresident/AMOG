@@ -276,15 +276,31 @@ state = sim.load_state()
 assert state["portfolios"]["main"]["shares"] and sim.read_jsonl("fills.jsonl")[0]["date"] == dates[41]
 assert state["portfolios"]["main"]["equity"][-1][0] == dates[40]  # today isn't over
 log = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[41]}.md").read_text(encoding="utf-8")
-assert "08:30 New York time" in log and "Not read" in log and "## 12:00" in log  # the morning was missed
-# The PC is off for two days. Coming back after the open is too late for those decisions, but the values still catch up.
+assert "08:30 New York time" in log and "made up by the read at 12:01" in log and "## 12:00" in log
+assert "Not read" not in log
+# The PC is off for two days, and comes back after the open. The latest decision is made at once, but late: it fills
+# at the next open, never at today's, whose price it could already see. The two sessions before it are missed.
+seen = []
+real_ask = sim.ask_json
+sim.ask_json = lambda prompt, schema: seen.append(prompt) or real_ask(prompt, schema)
 sim.tick(on(44, "10:00"))
+sim.ask_json = real_ask
 state = sim.load_state()
 main = state["portfolios"]["main"]
-assert main["missed_decisions"] >= 1 and main["decided_through"] == dates[43], main["decided_through"]
-assert main["equity"][-1][0] == dates[43] and len(sim.read_jsonl("decisions.jsonl")) == 4
+assert main["decided_through"] == dates[43] and main["missed_decisions"] == 2 and main["late_decisions"] == 1, main
+assert main["equity"][-1][0] == dates[43] and len(sim.read_jsonl("decisions.jsonl")) == 8
+late = sim.read_jsonl("decisions.jsonl")[-1]
+assert late["late"] and late["session"] == dates[43]
+assert any(batch["decided"] == dates[44] for batch in main["pending"]), main["pending"]
+assert any("the PC was off then" in prompt and "not at any open that has passed" in prompt for prompt in seen)
 log = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[44]}.md").read_text(encoding="utf-8")
-assert "(late" in log
+assert "(late" in log and "made late, at 10:00" in log
+missed_day = (storage.paths.knowledge_dir / "market-log" / f"market-log-{dates[42]}.md").read_text(encoding="utf-8")
+assert missed_day.count("made up by the read at 10:00") == len(sim.SLOTS) and "Not read" not in missed_day
+assert "made late, once the PC was back on" in sim.report(state, fetch(None)) and "2 decision(s) missed" in sim.report(
+    state, fetch(None)
+)
+fills_before = len(sim.read_jsonl("fills.jsonl"))
 # No market data: nothing is lost, and the read is tried again.
 before = sim.load_state()["last_check"]
 sim.fetch_all = lambda *a, **k: {}
@@ -293,6 +309,8 @@ assert sim.load_state()["last_check"] == before
 sim.fetch_all = fetch
 sim.tick(on(44, "12:06"))
 assert sim.load_state()["last_check"] != before
+# Later the same day: today's open has passed, so the late orders still wait for tomorrow's.
+assert len(sim.read_jsonl("fills.jsonl")) == fills_before and len(sim.read_jsonl("decisions.jsonl")) == 8
 # Nothing to read: also tried again.
 sim.read_news, market.market_snapshot = lambda: [], lambda: ""
 before = sim.load_state()["last_check"]

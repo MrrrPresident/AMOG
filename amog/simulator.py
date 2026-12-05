@@ -222,6 +222,7 @@ def new_portfolio(session):
         "marked_through": session,
         "decided_through": session,
         "missed_decisions": 0,
+        "late_decisions": 0,
     }
 
 
@@ -480,6 +481,8 @@ def record_lines(name, p, fills, bars):
         lines.append(f"  Holding only cash: ${p['cash']:,.0f}")
     if p["pending"]:
         lines.append(f"  {sum(len(b['orders']) for b in p['pending'])} order(s) waiting for the next open")
+    if p.get("late_decisions"):
+        lines.append(f"  {p['late_decisions']} decision(s) made late, once the PC was back on")
     if p["missed_decisions"]:
         lines.append(f"  {p['missed_decisions']} decision(s) missed while the PC was off")
     return lines
@@ -845,9 +848,13 @@ def cited_stories(source, stories):
     return numbers if all(1 <= n <= len(stories) for n in numbers) else None
 
 
-def decide(name, p, bars, *, stories, moves, session, now):
+def decide(name, p, bars, *, stories, moves, session, now, fill_after=None):
     """Ask one strategy for its trades, and check them. False if the model couldn't be reached, so it can try again
-    later."""
+    later.
+
+    fill_after: for a decision made late, the day it's made on. Its orders then fill at the first open after that day,
+    never at an open that has already happened.
+    """
     strategy = STRATEGIES[name]
     table = price_table(bars, session)
     value = p["equity"][-1][1] if p["equity"] else START_CASH
@@ -857,9 +864,19 @@ def decide(name, p, bars, *, stories, moves, session, now):
         )
         or "Nothing yet."
     )
+    if fill_after:
+        timing = (
+            f"You manage a practice portfolio of fake money. It's {now:%A %B %d at %H:%M} New York time: this decision "
+            f"was due after the close on {session}, and the PC was off then. The prices below stop at that close. Your "
+            f"orders fill at the next open from now, not at any open that has passed."
+        )
+    else:
+        timing = (
+            f"You manage a practice portfolio of fake money, after the close on {session}. Your orders fill at the "
+            f"next open."
+        )
     prompt = (
-        f"You manage a practice portfolio of fake money, after the close on {session}. Your orders fill at the next "
-        f"open.\nYour strategy: {strategy['style']}\n\n"
+        f"{timing}\nYour strategy: {strategy['style']}\n\n"
         f"Rules: use only the symbols listed. Give each order the percent of the portfolio you want in that symbol "
         f"afterwards (0 sells it all). At most {MAX_STOCK_PERCENT}% in a stock and {MAX_FUND_PERCENT}% in a fund "
         f"({', '.join(FUNDS)}), at most {MAX_ORDERS} orders, no short selling"
@@ -909,6 +926,7 @@ def decide(name, p, bars, *, stories, moves, session, now):
             "portfolio": name,
             "session": session,
             "made": now.isoformat(timespec="minutes"),
+            "late": bool(fill_after),
             "summary": str(answer.get("summary", ""))[:1000],
             "orders": orders,
             "refused": refused,
@@ -917,8 +935,11 @@ def decide(name, p, bars, *, stories, moves, session, now):
         },
     )
     if orders:
-        p["pending"].append({"decided": session, "decision": number, "orders": orders})
-    entry = [f"## Decision by the {name} portfolio after the {session} close", str(answer.get("summary", ""))]
+        p["pending"].append({"decided": fill_after or session, "decision": number, "orders": orders})
+    title = f"## Decision by the {name} portfolio after the {session} close"
+    if fill_after:
+        title += f" (made late, at {now:%H:%M} on {now:%A %B %d}: it fills at the next open)"
+    entry = [title, str(answer.get("summary", ""))]
     entry += [
         f"- {o['symbol']} to {o['target']:g}% ({o['confidence']} confidence, {o['source']}): {o['reason']}"
         for o in orders
@@ -1044,15 +1065,21 @@ def run_due(now=None):
 
 
 def read_and_decide(state, bars, due, final, now):
-    """Read the market for the latest slot due, then let each portfolio decide if it's time."""
-    for missed in due[:-1]:
-        write_log(
-            missed, f"## {missed:%H:%M} New York time, {missed:%A %B %d, %Y}\nNot read: the PC was off or asleep."
-        )
+    """Read the market for the latest slot due, then let each portfolio decide if it's time.
+
+    Reads missed while the PC was off are made up by this one: reading the old ones now would only give today's news
+    again under their times.
+    """
     slot = due[-1]
     reading = read_market(slot.strftime("%H:%M"), now, now - slot > LATE_AFTER)
     if reading is None:
         return  # offline: last_check stays put, so this read is tried again
+    for missed in due[:-1]:
+        write_log(
+            missed,
+            f"## {missed:%H:%M} New York time, {missed:%A %B %d, %Y}\n"
+            f"Missed while the PC was off or asleep: made up by the read at {now:%H:%M} on {now:%A %B %d}.",
+        )
     state["last_check"] = now.isoformat()
     save_state(state)
     ended = (now.date() - date.fromisoformat(state["started"])).days >= RUN_DAYS
@@ -1066,21 +1093,28 @@ def read_and_decide(state, bars, due, final, now):
 
 
 def decide_or_skip(state, name, p, bars, moment):
-    """One portfolio's decision on the latest closing prices, or marking it missed if it's too late."""
+    """One portfolio's decision on the latest closing prices: on time, or late if the PC was off when it was due.
+
+    A late one is made as soon as the PC is back and fills at the next open after that, so it never trades on a price
+    it could already see. Only the latest close gets a decision: the sessions before it are counted as missed, because
+    their prices have all moved on.
+    """
     (stories, moves), final, now = moment
     sessions = bars[BENCHMARK]["dates"]
-    if decision_window_open(final, now):
-        skipped = (
-            sessions.index(final) - sessions.index(p["decided_through"]) - 1 if p["decided_through"] in sessions else 0
-        )
-        if decide(name, p, bars, stories=stories, moves=moves, session=final, now=now):
-            p["missed_decisions"] += max(skipped, 0)
-            p["decided_through"] = final
-            save_state(state)
-    elif now.date().isoformat() > final and now.strftime("%H:%M") >= MARKET_OPEN and now.weekday() < 5:
-        # Too late for this session: deciding now would be trading on a price it has already seen.
-        if p["decided_through"] in sessions:
-            p["missed_decisions"] += sessions.index(final) - sessions.index(p["decided_through"])
+    today = now.date().isoformat()
+    on_time = decision_window_open(final, now)
+    late = not on_time and today > final and now.strftime("%H:%M") >= MARKET_OPEN and now.weekday() < 5
+    if not (on_time or late):
+        return  # today's close isn't in yet, or it's before the decision time: wait
+    skipped = (
+        sessions.index(final) - sessions.index(p["decided_through"]) - 1 if p["decided_through"] in sessions else 0
+    )
+    made = decide(
+        name, p, bars, stories=stories, moves=moves, session=final, now=now, fill_after=today if late else None
+    )
+    if made:  # if the model couldn't be reached, it's tried again at the next read
+        p["missed_decisions"] += max(skipped, 0)
+        p["late_decisions"] = p.get("late_decisions", 0) + late
         p["decided_through"] = final
         save_state(state)
 

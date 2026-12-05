@@ -89,6 +89,7 @@ for (const p of D.portfolios) {
     el("div", {class: "row"}, `${pts(p.versus)} against ${D.benchmark}`),
     el("div", {class: "row"}, p.beat == null ? "No random comparison yet" : `Beat ${p.beat.toFixed(0)}% of ${D.random_count.toLocaleString("en-US")} random portfolios`));
   if (p.pending) t.append(el("div", {class: "small"}, `${p.pending} order(s) waiting for the next open`));
+  if (p.late) t.append(el("div", {class: "small"}, `${p.late} decision(s) made late, once the PC was back on`));
   if (p.missed) t.append(el("div", {class: "small"}, `${p.missed} decision(s) missed while the PC was off`));
   if (p.stop) t.append(el("div", {class: "alert"}, `⚠ Stop rule: ${D.stop_points}+ points behind ${D.benchmark}`));
   $("tiles").append(t);
