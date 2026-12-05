@@ -206,3 +206,7 @@ In Task Manager's **Details** tab, AMOG shows as **AMOG.exe** (the web server), 
 - **Simple messages get instant answers; harder ones get thinking time.** The model only reasons silently first when a message looks hard (why, explain, compare, calculate, code, a math expression, or over 300 characters), so those replies take a few seconds to start.
 - **News sources** live in `feeds.json`. Any site that offers an RSS feed works.
 - Some news sites block automated article downloads. Headlines from RSS always work; `/read` may fail on those sites.
+
+## Credits
+
+AMOG was made by Ozan, with the help of Claude, an AI assistant made by Anthropic, which helped design and write the code.
