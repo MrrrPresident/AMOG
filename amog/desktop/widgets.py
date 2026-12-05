@@ -1,11 +1,14 @@
 """Small widgets Tk doesn't draw well by itself."""
 
+import functools
 import math
 import tkinter as tk
 
 from amog.desktop import theme
 
 
+# Kept, as well as saved work: Tk drops an image nobody holds on to, and the message box would vanish.
+@functools.lru_cache(maxsize=8)
 def pill_image(w, h, button_color):
     """The message box as an antialiased image: Tk's canvas draws jagged curves.
     A pill with a 1 px border, and a round send button in its right end."""

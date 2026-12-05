@@ -3,6 +3,7 @@
 Sizes are design pixels around the frame centre; draw_entity() scales them.
 Tk has no blur or transparency, so every glow is faked by blending colors toward what is behind it."""
 
+import functools
 import math
 import random
 
@@ -79,6 +80,7 @@ def glow_alpha(r, radius, alpha, blur):
     return alpha * max(0.0, 1 - r / (radius + blur / 2))
 
 
+@functools.lru_cache(maxsize=512)
 def _back_color(step):
     r = step * 4
     c = gradient(BG_STOPS, min(r / (720 * SPREAD), 1.0))

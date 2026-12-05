@@ -70,8 +70,11 @@ for msg in (
     assert HARD.search(msg), msg
 for msg in ("hi", "what's your name?", "tell me a joke", "bonjour", "merhaba nasılsın"):
     assert not HARD.search(msg), msg
+from amog.desktop import widgets
 from amog.speech import language_runs
 
+# These two must stay cached: without it Tk drops the message box's image, and the wave works out colors over and over.
+assert hasattr(widgets.pill_image, "cache_info") and hasattr(wave._back_color, "cache_info")
 assert wave.wave_height(None, 1000) == 360 and wave.wave_height(None, 480) == 172  # not dragged: follows the window
 assert wave.wave_height(300, 1000) == 300 and wave.wave_height(900, 1000) == 500  # dragged: never over half
 assert wave.wave_height(27, 1000) == 0 and wave.wave_height(28, 1000) == 28  # very small closes it
